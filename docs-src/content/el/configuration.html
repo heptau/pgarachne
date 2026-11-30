@@ -181,6 +181,26 @@ DB_USER=pgarachne
 				<td>Μέγιστες προσπάθειες πιστοποίησης ανά IP client σε όλα τα usernames, ώστε η εναλλαγή usernames να μην παρακάμπτει το όριο. Μετρούν επίσης οι αποτυχημένες προσπάθειες Bearer (μη έγκυρο JWT ή API token). Προεπιλογή: 5× <code>LOGIN_RATE_LIMIT</code>. Ορίστε <code>0</code> για απενεργοποίηση.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Προαιρετικό" aria-label="Προαιρετικό">○</span></td>
+				<td>Ενεργοποιεί τη <a href="../passkeys/">σύνδεση με passkey</a> όταν οριστεί. Το WebAuthn Relying Party ID: απλό hostname όπως <code>example.com</code> (χωρίς scheme, port ή path). Απαιτεί <code>JWT_SECRET</code> και <code>sql/passkeys.sql</code>. Προεπιλογή: μη ορισμένο (passkeys απενεργοποιημένα).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Προαιρετικό" aria-label="Προαιρετικό">○</span></td>
+				<td>Όνομα Relying Party που εμφανίζουν οι authenticators. Προεπιλογή: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Προαιρετικό" aria-label="Προαιρετικό">○</span></td>
+				<td>Origins browser χωρισμένα με κόμμα που επιτρέπεται να εκτελούν διαδικασίες passkey, π.χ. <code>https://app.example.com</code>. Κάθε origin πρέπει να είναι https (http μόνο για localhost) και ο host του πρέπει να ισούται με το <code>WEBAUTHN_RP_ID</code> ή να είναι υποτομέας. Δεν προκύπτει ποτέ από κεφαλίδες του request. Προεπιλογή: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Προαιρετικό" aria-label="Προαιρετικό">○</span></td>
+				<td>Για πόσο ισχύει μια διαδικασία passkey που έχει ξεκινήσει (30s–10m). Προεπιλογή: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Προαιρετικό" aria-label="Προαιρετικό">○</span></td>
 				<td>Διάρκεια χρονικού παραθύρου rate limit. Προεπιλογή: <code>1m</code>.</td>

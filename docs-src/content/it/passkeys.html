@@ -1,0 +1,100 @@
+---
+title: "Passkey (WebAuthn)"
+description: "Login senza password con passkey (WebAuthn / FIDO2) che restituisce il JWT standard di PgArachne"
+menu:
+  main:
+    name: "Passkey"
+    weight: 73
+---
+
+<section id="passkeys">
+	<h2>Passkey (WebAuthn)</h2>
+	<p>Le passkey permettono a un utente di accedere con impronta digitale, volto o PIN del dispositivo al posto di una password. Un login con passkey riuscito restituisce <strong>lo stesso JWT</strong> di <code>POST /{prefix}/{database}/token</code>
+		(<code>{"token", "token_type": "Bearer", "expires_in"}</code>), quindi ogni richiesta successiva —
+		<code>SET LOCAL ROLE</code>, chiamate di funzione, MCP, SSE — funziona esattamente come con un login con password.</p>
+
+	<h3>Configurazione</h3>
+	<ol>
+		<li>Applica il modulo SQL opzionale come ruolo proprietario dello schema <code>pgarachne</code>:
+			<pre><code>psql -d mydb -f sql/passkeys.sql</code></pre></li>
+		<li>Configura il gateway (richiede <code>JWT_SECRET</code>):
+			<pre><code>WEBAUTHN_RP_ID=example.com
+WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
+			Il Relying Party ID è un semplice hostname. Ogni origin deve essere https (http solo per <code>localhost</code>)
+			e il suo host deve coincidere con l'RP ID o esserne un sottodominio. Una configurazione errata blocca il server all'avvio.</li>
+		<li>Se il tuo front end si trova su un altro origin, aggiungilo anche a <code>ALLOWED_ORIGINS</code> (CORS).</li>
+	</ol>
+
+	<h3>Chi può usare una passkey</h3>
+	<p>Una passkey è legata a un ruolo PostgreSQL. Il ruolo deve esistere, avere <code>LOGIN</code>, non essere un superuser,
+		non avere un <code>VALID UNTIL</code> scaduto ed essere assumibile dal ruolo di servizio del gateway. Il controllo
+		avviene in SQL (<code>pgarachne.passkey_role_ok</code>) a ogni registrazione <em>e</em> a ogni login.
+		Lo user handle è casuale e legato all'OID e al nome del ruolo: se un ruolo viene rinominato, oppure eliminato e
+		ricreato, le sue vecchie passkey smettono di funzionare invece di essere ereditate.</p>
+
+	<h3>Endpoint</h3>
+	<table class="config-table">
+		<thead><tr><th>Endpoint</th><th>Autenticazione</th><th>Scopo</th></tr></thead>
+		<tbody>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>Solo HTTP Basic</td><td>Avvia la registrazione; restituisce <code>{challenge_id, publicKey}</code> per <code>navigator.credentials.create()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>Solo HTTP Basic</td><td>Body <code>{challenge_id, device_name?, credential}</code>; memorizza la chiave. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login/options</code></td><td>nessuna</td><td>Avvia un login con credenziale individuabile (discoverable); restituisce <code>{challenge_id, publicKey}</code> per <code>navigator.credentials.get()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login</code></td><td>nessuna</td><td>Body <code>{challenge_id, credential}</code>; restituisce il JWT di sessione.</td></tr>
+			<tr><td><code>GET …/passkey/credentials</code></td><td>qualsiasi</td><td>Le passkey del chiamante (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — mai il materiale della chiave.</td></tr>
+			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>qualsiasi</td><td>Rimuove una passkey del chiamante; la chiave di un altro ruolo restituisce <code>404</code>.</td></tr>
+		</tbody>
+	</table>
+	<p><strong>Perché la registrazione richiede la password.</strong> Se un bearer token potesse registrare una passkey, chiunque
+		avesse rubato un JWT di sessione (o un API token di lunga durata) potrebbe aggiungere il proprio authenticator e mantenere l'accesso
+		per sempre. La registrazione richiede quindi credenziali HTTP Basic fresche. I campi binari nel JSON sono
+		in Base64URL, come prevede il formato JSON di WebAuthn.</p>
+
+	<h3>Esempio nel browser</h3>
+<pre><code>const b64 = {
+  dec: s =&gt; Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c =&gt; c.charCodeAt(0)),
+  enc: b =&gt; btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+const base = '/db/mydb/passkey';
+
+// Accesso
+const o = await (await fetch(base + '/login/options', {method: 'POST'})).json();
+const pk = o.publicKey;
+pk.challenge = b64.dec(pk.challenge);
+const cred = await navigator.credentials.get({publicKey: pk});
+const res = await fetch(base + '/login', {method: 'POST', body: JSON.stringify({
+  challenge_id: o.challenge_id,
+  credential: {
+    id: cred.id, rawId: b64.enc(cred.rawId), type: cred.type,
+    response: {
+      authenticatorData: b64.enc(cred.response.authenticatorData),
+      clientDataJSON: b64.enc(cred.response.clientDataJSON),
+      signature: b64.enc(cred.response.signature),
+      userHandle: b64.enc(cred.response.userHandle),
+    },
+  },
+})});
+const {token} = await res.json();   // da usare come "Authorization: Bearer " + token</code></pre>
+	<p>La registrazione è analoga con <code>navigator.credentials.create()</code> (decodifica <code>challenge</code>,
+		<code>user.id</code> e ogni <code>excludeCredentials[].id</code>; invia
+		<code>attestationObject</code> e <code>clientDataJSON</code>).
+		Nei browser moderni <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> e
+		<code>.toJSON()</code> si occupano della codifica al posto tuo.</p>
+
+	<h3>Note sulla sicurezza</h3>
+	<ul>
+		<li>Le challenge sono memorizzate in PostgreSQL (una tabella unlogged), sono <strong>monouso</strong> — eliminate
+			alla presentazione, anche se la verifica poi fallisce — e scadono dopo <code>WEBAUTHN_CHALLENGE_TTL</code>.
+			Le righe scadute vengono rimosse a ogni scrittura; le challenge di login non autenticate hanno un limite massimo.</li>
+		<li>La verifica dell'utente (biometria / PIN) e le credenziali individuabili (discoverable) sono obbligatorie.</li>
+		<li>Un contatore di firma che torna indietro (per gli authenticator che ne usano uno) viene trattato come una chiave
+			clonata e rifiutato. Le passkey sincronizzate riportano sempre <code>0</code> e non sono interessate.</li>
+		<li>I tentativi di login non autenticati contano ai fini di <code>LOGIN_RATE_LIMIT_PER_IP</code>; i fallimenti restituiscono un
+			<code>401</code> uniforme.</li>
+		<li>Le passkey sono per database, ma l'RP ID è per server, quindi un browser può proporre una passkey registrata per
+			un altro database; l'etichetta mostra <code>ruolo @ database</code>.</li>
+		<li>Le tabelle e le funzioni delle passkey sono eseguibili solo dal ruolo di servizio, mai da <code>public</code>
+			né da un ruolo impersonato.</li>
+		<li>I JWT emessi contengono un claim informativo <code>amr</code>: <code>["hwk"]</code> per le passkey,
+			<code>["pwd"]</code> per i login con password.</li>
+	</ul>
+</section>

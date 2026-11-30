@@ -1,0 +1,101 @@
+---
+title: "Passkeys (WebAuthn)"
+description: "Passwordless login with passkeys (WebAuthn / FIDO2) that returns the standard PgArachne JWT"
+menu:
+  main:
+    name: "Passkeys"
+    weight: 73
+---
+
+<section id="passkeys">
+	<h2>Passkeys (WebAuthn)</h2>
+	<p>Passkeys let a user sign in with a fingerprint, face or device PIN instead of a password. A successful
+		passkey login returns the <strong>same JWT</strong> as <code>POST /{prefix}/{database}/token</code>
+		(<code>{"token", "token_type": "Bearer", "expires_in"}</code>), so every later request —
+		<code>SET LOCAL ROLE</code>, function calls, MCP, SSE — works exactly as with a password login.</p>
+
+	<h3>Setup</h3>
+	<ol>
+		<li>Apply the optional SQL module as the role that owns the <code>pgarachne</code> schema:
+			<pre><code>psql -d mydb -f sql/passkeys.sql</code></pre></li>
+		<li>Configure the gateway (requires <code>JWT_SECRET</code>):
+			<pre><code>WEBAUTHN_RP_ID=example.com
+WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
+			The Relying Party ID is a bare hostname. Each origin must be https (http only for <code>localhost</code>)
+			and its host must equal the RP ID or be a subdomain of it. A bad configuration stops the server at startup.</li>
+		<li>If your front end is on another origin, add it to <code>ALLOWED_ORIGINS</code> as well (CORS).</li>
+	</ol>
+
+	<h3>Who can use a passkey</h3>
+	<p>A passkey is bound to a PostgreSQL role. The role must exist, have <code>LOGIN</code>, not be a superuser,
+		not have an expired <code>VALID UNTIL</code>, and be switchable by the gateway's service role. This is
+		checked in SQL (<code>pgarachne.passkey_role_ok</code>) on every registration <em>and</em> every login.
+		The user handle is random and bound to the role's OID and name: if a role is renamed, or dropped and
+		re-created, its old passkeys stop working instead of being inherited.</p>
+
+	<h3>Endpoints</h3>
+	<table class="config-table">
+		<thead><tr><th>Endpoint</th><th>Auth</th><th>Purpose</th></tr></thead>
+		<tbody>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>HTTP Basic only</td><td>Start enrolling; returns <code>{challenge_id, publicKey}</code> for <code>navigator.credentials.create()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>HTTP Basic only</td><td>Body <code>{challenge_id, device_name?, credential}</code>; stores the key. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login/options</code></td><td>none</td><td>Start a discoverable login; returns <code>{challenge_id, publicKey}</code> for <code>navigator.credentials.get()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login</code></td><td>none</td><td>Body <code>{challenge_id, credential}</code>; returns the session JWT.</td></tr>
+			<tr><td><code>GET …/passkey/credentials</code></td><td>any</td><td>The caller's passkeys (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — never key material.</td></tr>
+			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>any</td><td>Remove one of the caller's own passkeys; another role's key yields <code>404</code>.</td></tr>
+		</tbody>
+	</table>
+	<p><strong>Why registration needs the password.</strong> If a bearer token could enrol a passkey, anyone who
+		stole a session JWT (or a long-lived API token) could add their own authenticator and keep access
+		forever. Enrolment therefore requires fresh HTTP Basic credentials. Binary fields in the JSON are
+		Base64URL, as the WebAuthn JSON format specifies.</p>
+
+	<h3>Browser example</h3>
+<pre><code>const b64 = {
+  dec: s =&gt; Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c =&gt; c.charCodeAt(0)),
+  enc: b =&gt; btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+const base = '/db/mydb/passkey';
+
+// Sign in
+const o = await (await fetch(base + '/login/options', {method: 'POST'})).json();
+const pk = o.publicKey;
+pk.challenge = b64.dec(pk.challenge);
+const cred = await navigator.credentials.get({publicKey: pk});
+const res = await fetch(base + '/login', {method: 'POST', body: JSON.stringify({
+  challenge_id: o.challenge_id,
+  credential: {
+    id: cred.id, rawId: b64.enc(cred.rawId), type: cred.type,
+    response: {
+      authenticatorData: b64.enc(cred.response.authenticatorData),
+      clientDataJSON: b64.enc(cred.response.clientDataJSON),
+      signature: b64.enc(cred.response.signature),
+      userHandle: b64.enc(cred.response.userHandle),
+    },
+  },
+})});
+const {token} = await res.json();   // use as "Authorization: Bearer " + token</code></pre>
+	<p>Registration is analogous with <code>navigator.credentials.create()</code> (decode <code>challenge</code>,
+		<code>user.id</code> and each <code>excludeCredentials[].id</code>; send
+		<code>attestationObject</code> and <code>clientDataJSON</code>).
+		In modern browsers <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> and
+		<code>.toJSON()</code> do the encoding for you.</p>
+
+	<h3>Security notes</h3>
+	<ul>
+		<li>Challenges are stored in PostgreSQL (an unlogged table), are <strong>single-use</strong> — deleted when
+			presented, even if verification then fails — and expire after <code>WEBAUTHN_CHALLENGE_TTL</code>.
+			Expired rows are swept on every write; unauthenticated login challenges are capped.</li>
+		<li>User verification (biometric / PIN) and discoverable credentials are required.</li>
+		<li>A signature counter that goes backwards (for authenticators that use one) is treated as a cloned
+			key and refused. Synced passkeys always report <code>0</code> and are not affected.</li>
+		<li>Unauthenticated login attempts count against <code>LOGIN_RATE_LIMIT_PER_IP</code>; failures return a
+			uniform <code>401</code>.</li>
+		<li>Passkeys are per database, but the RP ID is per server, so a browser may offer a passkey registered for
+			another database; the label shows <code>role @ database</code>.</li>
+		<li>The passkey tables and functions are executable only by the service role, never by <code>public</code>
+			or an impersonated role.</li>
+		<li>Issued JWTs carry an informational <code>amr</code> claim: <code>["hwk"]</code> for passkeys,
+			<code>["pwd"]</code> for password logins.</li>
+	</ul>
+</section>

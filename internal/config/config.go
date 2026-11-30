@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -79,6 +80,19 @@ type Config struct {
 	// Defaults to "db", giving routes like /db/:database/jsonrpc and /db/:database/sse.
 	// Set to any value that suits the deployment, e.g. "api".
 	APIPrefix string
+
+	// WebAuthnRPID enables passkey login when non-empty (it also requires
+	// JWT_SECRET: a passkey login ends in the same JWT as POST …/token). It is
+	// the WebAuthn Relying Party ID — a bare hostname, e.g. "example.com".
+	WebAuthnRPID string
+	// WebAuthnRPDisplayName is the human-readable RP name shown by authenticators.
+	WebAuthnRPDisplayName string
+	// WebAuthnRPOrigins lists the browser origins allowed to run ceremonies
+	// (scheme + host [+ port], e.g. "https://app.example.com"). Never derived
+	// from request headers.
+	WebAuthnRPOrigins []string
+	// WebAuthnChallengeTTL is how long a started ceremony stays valid.
+	WebAuthnChallengeTTL time.Duration
 }
 
 const (
@@ -517,7 +531,113 @@ func Load(configPath string) (*Config, error) {
 		return nil, err
 	}
 
+	if err := loadWebAuthnConfig(cfg); err != nil {
+		return nil, err
+	}
+
 	return cfg, nil
+}
+
+const (
+	minWebAuthnChallengeTTL = 30 * time.Second
+	maxWebAuthnChallengeTTL = 10 * time.Minute
+)
+
+// loadWebAuthnConfig reads and validates the WEBAUTHN_* settings. Passkeys are
+// off unless WEBAUTHN_RP_ID is set; a half-configured setup fails at startup
+// instead of silently leaving the feature disabled.
+func loadWebAuthnConfig(cfg *Config) error {
+	cfg.WebAuthnRPID = strings.TrimSpace(os.Getenv("WEBAUTHN_RP_ID"))
+	cfg.WebAuthnRPDisplayName = strings.TrimSpace(os.Getenv("WEBAUTHN_RP_DISPLAY_NAME"))
+	if cfg.WebAuthnRPDisplayName == "" {
+		cfg.WebAuthnRPDisplayName = "PgArachne"
+	}
+	cfg.WebAuthnChallengeTTL = 2 * time.Minute
+
+	if cfg.WebAuthnRPID == "" {
+		for _, k := range []string{"WEBAUTHN_RP_ORIGINS", "WEBAUTHN_CHALLENGE_TTL"} {
+			if os.Getenv(k) != "" {
+				return fmt.Errorf("%s is set but WEBAUTHN_RP_ID is not; set WEBAUTHN_RP_ID to enable passkeys", k)
+			}
+		}
+		return nil
+	}
+
+	if cfg.JWTSecret == "" {
+		return fmt.Errorf("WEBAUTHN_RP_ID requires JWT_SECRET: a passkey login issues the same JWT as POST …/token")
+	}
+	if err := validateRPID(cfg.WebAuthnRPID); err != nil {
+		return err
+	}
+
+	originsStr := strings.TrimSpace(os.Getenv("WEBAUTHN_RP_ORIGINS"))
+	if originsStr == "" {
+		cfg.WebAuthnRPOrigins = []string{"https://" + cfg.WebAuthnRPID}
+		if isLoopbackHost(cfg.WebAuthnRPID) {
+			cfg.WebAuthnRPOrigins = []string{"http://" + cfg.WebAuthnRPID}
+		}
+	} else {
+		for _, o := range strings.Split(originsStr, ",") {
+			if o = strings.TrimSpace(o); o != "" {
+				cfg.WebAuthnRPOrigins = append(cfg.WebAuthnRPOrigins, o)
+			}
+		}
+	}
+	for _, o := range cfg.WebAuthnRPOrigins {
+		if err := validateRPOrigin(cfg.WebAuthnRPID, o); err != nil {
+			return err
+		}
+	}
+
+	if v := strings.TrimSpace(os.Getenv("WEBAUTHN_CHALLENGE_TTL")); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < minWebAuthnChallengeTTL || d > maxWebAuthnChallengeTTL {
+			return fmt.Errorf("invalid WEBAUTHN_CHALLENGE_TTL value: '%s', must be a duration between %s and %s",
+				v, minWebAuthnChallengeTTL, maxWebAuthnChallengeTTL)
+		}
+		cfg.WebAuthnChallengeTTL = d
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "::1"
+}
+
+// validateRPID requires a bare hostname: no scheme, port, path or whitespace.
+func validateRPID(id string) error {
+	if strings.ContainsAny(id, "/:@? #\\") || strings.HasPrefix(id, ".") || strings.HasSuffix(id, ".") {
+		return fmt.Errorf("invalid WEBAUTHN_RP_ID value: '%s', must be a bare hostname such as example.com (no scheme, port or path)", id)
+	}
+	if net.ParseIP(id) != nil {
+		return fmt.Errorf("invalid WEBAUTHN_RP_ID value: '%s', an IP address cannot be a WebAuthn RP ID", id)
+	}
+	return nil
+}
+
+// validateRPOrigin checks one WEBAUTHN_RP_ORIGINS entry: an https origin (http
+// only for loopback), without path/query, whose host equals the RP ID or is a
+// subdomain of it — the only origins a browser lets use that RP ID.
+func validateRPOrigin(rpID, origin string) error {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid WEBAUTHN_RP_ORIGINS entry: '%s', must be an origin like https://app.example.com", origin)
+	}
+	host := strings.ToLower(u.Hostname())
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !isLoopbackHost(host) {
+			return fmt.Errorf("invalid WEBAUTHN_RP_ORIGINS entry: '%s', http is only allowed for localhost", origin)
+		}
+	default:
+		return fmt.Errorf("invalid WEBAUTHN_RP_ORIGINS entry: '%s', scheme must be https", origin)
+	}
+	rp := strings.ToLower(rpID)
+	if host != rp && !strings.HasSuffix(host, "."+rp) {
+		return fmt.Errorf("invalid WEBAUTHN_RP_ORIGINS entry: '%s', host must equal WEBAUTHN_RP_ID (%s) or be one of its subdomains", origin, rpID)
+	}
+	return nil
 }
 
 func validateDBSSLConfig(cfg *Config) error {

@@ -183,6 +183,26 @@ DB_USER=pgarachne
 				<td>Maximale Authentifizierungsversuche pro Client-IP über alle Benutzernamen hinweg, sodass wechselnde Benutzernamen das Limit nicht umgehen. Zählt auch fehlgeschlagene Bearer-Versuche (ungültiges JWT oder API-Token). Standard: 5× <code>LOGIN_RATE_LIMIT</code>. <code>0</code> deaktiviert.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>Aktiviert die <a href="../passkeys/">Passkey-Anmeldung</a>, sobald gesetzt. Die WebAuthn-Relying-Party-ID: ein reiner Hostname wie <code>example.com</code> (ohne Schema, Port oder Pfad). Erfordert <code>JWT_SECRET</code> und <code>sql/passkeys.sql</code>. Standard: nicht gesetzt (Passkeys aus).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>Name der Relying Party, der von Authentikatoren angezeigt wird. Standard: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>Kommagetrennte Browser-Origins, die Passkey-Abläufe ausführen dürfen, z. B. <code>https://app.example.com</code>. Jede muss https verwenden (http nur für localhost), und ihr Host muss <code>WEBAUTHN_RP_ID</code> entsprechen oder eine Subdomain davon sein. Wird nie aus Request-Headern abgeleitet. Standard: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>Wie lange ein gestarteter Passkey-Ablauf gültig bleibt (30s–10m). Standard: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
 				<td>Dauer des Zeitfensters. Standard: <code>1m</code>.</td>

@@ -184,6 +184,26 @@ DB_USER=pgarachne
 				<td>Max. počet pokusů o autentizaci na IP klienta napříč všemi uživatelskými jmény, takže střídání jmen limit neobejde. Počítají se i neúspěšné pokusy s Bearer tokenem (neplatný JWT nebo API token). Výchozí: 5× <code>LOGIN_RATE_LIMIT</code>. Pro vypnutí nastavte <code>0</code>.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Volitelné" aria-label="Volitelné">○</span></td>
+				<td>Je-li nastaveno, zapne <a href="../passkeys/">přihlášení pomocí passkey</a>. WebAuthn Relying Party ID: holé jméno hostitele, např. <code>example.com</code> (bez schématu, portu a cesty). Vyžaduje <code>JWT_SECRET</code> a <code>sql/passkeys.sql</code>. Výchozí: nenastaveno (passkeys vypnuto).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Volitelné" aria-label="Volitelné">○</span></td>
+				<td>Název Relying Party zobrazovaný autentizátory. Výchozí: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Volitelné" aria-label="Volitelné">○</span></td>
+				<td>Čárkou oddělené originy prohlížeče, které smějí provádět passkey ceremonie, např. <code>https://app.example.com</code>. Každý musí být https (http jen pro localhost) a jeho host se musí rovnat <code>WEBAUTHN_RP_ID</code> nebo být jeho subdoménou. Nikdy se neodvozují z hlaviček požadavku. Výchozí: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Volitelné" aria-label="Volitelné">○</span></td>
+				<td>Jak dlouho zůstává zahájená passkey ceremonie platná (30 s–10 min). Výchozí: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Volitelné" aria-label="Volitelné">○</span></td>
 				<td>Délka časového okna pro omezení. Výchozí: <code>1m</code>.</td>

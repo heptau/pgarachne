@@ -413,3 +413,36 @@ func BenchmarkJWTParse(b *testing.B) {
 		}
 	}
 }
+
+func TestIssueWithAMR(t *testing.T) {
+	signer := NewSigner(nil)
+
+	withAMR, err := signer.IssueWithAMR("secret", "app_user", "main", time.Hour, []string{"hwk"})
+	if err != nil {
+		t.Fatalf("IssueWithAMR: %v", err)
+	}
+	parts := strings.Split(withAMR, ".")
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if amr, _ := claims["amr"].([]any); len(amr) != 1 || amr[0] != "hwk" {
+		t.Fatalf("amr claim = %v, want [hwk]", claims["amr"])
+	}
+	// amr is informational: the token still parses to the same role/database.
+	got, err := signer.Parse("secret", withAMR)
+	if err != nil || got.DBRole != "app_user" || got.DBName != "main" {
+		t.Fatalf("Parse = %+v, %v", got, err)
+	}
+
+	// Plain Issue emits no amr claim.
+	plain, _ := signer.Issue("secret", "app_user", "main", time.Hour)
+	payload, _ = base64.RawURLEncoding.DecodeString(strings.Split(plain, ".")[1])
+	if strings.Contains(string(payload), "amr") {
+		t.Fatalf("Issue must not add amr: %s", payload)
+	}
+}

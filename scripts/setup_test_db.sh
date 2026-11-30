@@ -46,11 +46,26 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${TEST_USER}') THEN
     CREATE ROLE ${TEST_USER} WITH LOGIN PASSWORD '${TEST_PASSWORD}';
   END IF;
+
+  -- Fixtures for the passkey integration tests (sql/passkeys.sql).
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_pk_user') THEN
+    CREATE ROLE pgarachne_pk_user WITH LOGIN PASSWORD '${TEST_PASSWORD}';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_pk_other') THEN
+    CREATE ROLE pgarachne_pk_other WITH LOGIN PASSWORD '${TEST_PASSWORD}';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_pk_nologin') THEN
+    CREATE ROLE pgarachne_pk_nologin NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_pk_expired') THEN
+    CREATE ROLE pgarachne_pk_expired WITH LOGIN PASSWORD '${TEST_PASSWORD}' VALID UNTIL '2000-01-01';
+  END IF;
 END
 \$\$;
 
 GRANT ${TEST_USER} TO ${PGARACHNE_USER};
 GRANT ${PGARACHNE_ADMIN_ROLE} TO ${PGARACHNE_USER};
+GRANT pgarachne_pk_user, pgarachne_pk_other, pgarachne_pk_nologin, pgarachne_pk_expired TO ${PGARACHNE_USER};
 SQL
 
 DB_EXISTS=$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_ADMIN_USER" -tAc "SELECT 1 FROM pg_database WHERE datname='${TEST_DB_NAME}'")
@@ -62,6 +77,7 @@ export PGPASSWORD="$PGARACHNE_PASSWORD"
 
 psql -h "$DB_HOST" -p "$DB_PORT" -U "$PGARACHNE_USER" -d "$TEST_DB_NAME" -v ON_ERROR_STOP=1 -f "$PROJECT_ROOT/sql/schema.sql"
 psql -h "$DB_HOST" -p "$DB_PORT" -U "$PGARACHNE_USER" -d "$TEST_DB_NAME" -v ON_ERROR_STOP=1 -f "$PROJECT_ROOT/sql/mcp_functions.sql"
+psql -h "$DB_HOST" -p "$DB_PORT" -U "$PGARACHNE_USER" -d "$TEST_DB_NAME" -v ON_ERROR_STOP=1 -f "$PROJECT_ROOT/sql/passkeys.sql"
 
 # seed_data.sql ships example functions (api.server_info) that mirror the
 # documentation's hello-world walkthrough. Load it so integration tests can

@@ -181,6 +181,26 @@ DB_USER=pgarachne
 				<td>Maksymalna liczba prób uwierzytelnienia na IP klienta przy uwzględnieniu wszystkich nazw użytkowników, dzięki czemu zmiana nazwy użytkownika nie pozwala obejść limitu. Liczone są także nieudane próby Bearer (nieprawidłowy JWT lub token API). Domyślnie: 5× <code>LOGIN_RATE_LIMIT</code>. Ustaw <code>0</code>, aby wyłączyć.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcjonalne" aria-label="Opcjonalne">○</span></td>
+				<td>Po ustawieniu włącza <a href="../passkeys/">logowanie kluczem dostępu (passkey)</a>. Identyfikator Relying Party WebAuthn: sama nazwa hosta, np. <code>example.com</code> (bez schematu, portu i ścieżki). Wymaga <code>JWT_SECRET</code> i <code>sql/passkeys.sql</code>. Domyślnie: nieustawione (passkeys wyłączone).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcjonalne" aria-label="Opcjonalne">○</span></td>
+				<td>Nazwa Relying Party wyświetlana przez authenticatory. Domyślnie: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcjonalne" aria-label="Opcjonalne">○</span></td>
+				<td>Rozdzielone przecinkami originy przeglądarki, którym wolno przeprowadzać procedury passkey, np. <code>https://app.example.com</code>. Każdy musi używać https (http tylko dla localhost), a jego host musi być równy <code>WEBAUTHN_RP_ID</code> lub być jego subdomeną. Nigdy nie jest wyprowadzany z nagłówków żądania. Domyślnie: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcjonalne" aria-label="Opcjonalne">○</span></td>
+				<td>Jak długo rozpoczęta procedura passkey pozostaje ważna (30s–10m). Domyślnie: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Opcjonalne" aria-label="Opcjonalne">○</span></td>
 				<td>Długość okna czasowego rate limitu. Domyślnie: <code>1m</code>.</td>

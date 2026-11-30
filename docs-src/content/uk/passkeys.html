@@ -1,0 +1,101 @@
+---
+title: "Passkeys (WebAuthn)"
+description: "Вхід без пароля за допомогою passkeys (WebAuthn / FIDO2), що повертає стандартний JWT PgArachne"
+menu:
+  main:
+    name: "Passkeys"
+    weight: 73
+---
+
+<section id="passkeys">
+	<h2>Passkeys (WebAuthn)</h2>
+	<p>Passkeys дозволяють користувачеві входити за допомогою відбитка пальця, обличчя або PIN-коду пристрою замість пароля. Успішний
+		вхід через passkey повертає <strong>той самий JWT</strong>, що й <code>POST /{prefix}/{database}/token</code>
+		(<code>{"token", "token_type": "Bearer", "expires_in"}</code>), тож кожен наступний запит —
+		<code>SET LOCAL ROLE</code>, виклики функцій, MCP, SSE — працює точно так само, як після входу з паролем.</p>
+
+	<h3>Налаштування</h3>
+	<ol>
+		<li>Застосуйте необов'язковий SQL-модуль від імені ролі, яка володіє схемою <code>pgarachne</code>:
+			<pre><code>psql -d mydb -f sql/passkeys.sql</code></pre></li>
+		<li>Налаштуйте шлюз (потрібен <code>JWT_SECRET</code>):
+			<pre><code>WEBAUTHN_RP_ID=example.com
+WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
+			Relying Party ID — це просте ім'я хоста. Кожен origin має використовувати https (http лише для <code>localhost</code>),
+			а його хост має дорівнювати RP ID або бути його піддоменом. Помилкова конфігурація зупиняє сервер під час запуску.</li>
+		<li>Якщо ваш фронтенд працює на іншому origin, додайте його також до <code>ALLOWED_ORIGINS</code> (CORS).</li>
+	</ol>
+
+	<h3>Хто може використовувати passkey</h3>
+	<p>Passkey прив'язаний до ролі PostgreSQL. Роль має існувати, мати <code>LOGIN</code>, не бути суперкористувачем,
+		не мати прострочений <code>VALID UNTIL</code> і мати можливість перемикання з сервісної ролі шлюзу. Це
+		перевіряється в SQL (<code>pgarachne.passkey_role_ok</code>) під час кожної реєстрації <em>та</em> кожного входу.
+		Ідентифікатор користувача (user handle) випадковий і прив'язаний до OID та імені ролі: якщо роль перейменовано або видалено
+		й створено заново, її старі passkeys перестають працювати, а не успадковуються.</p>
+
+	<h3>Ендпоінти</h3>
+	<table class="config-table">
+		<thead><tr><th>Ендпоінт</th><th>Автентифікація</th><th>Призначення</th></tr></thead>
+		<tbody>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>лише HTTP Basic</td><td>Початок реєстрації; повертає <code>{challenge_id, publicKey}</code> для <code>navigator.credentials.create()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>лише HTTP Basic</td><td>Тіло <code>{challenge_id, device_name?, credential}</code>; зберігає ключ. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login/options</code></td><td>немає</td><td>Початок входу з виявними (discoverable) обліковими даними; повертає <code>{challenge_id, publicKey}</code> для <code>navigator.credentials.get()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login</code></td><td>немає</td><td>Тіло <code>{challenge_id, credential}</code>; повертає JWT сесії.</td></tr>
+			<tr><td><code>GET …/passkey/credentials</code></td><td>будь-яка</td><td>Passkeys викликача (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — ніколи не ключовий матеріал.</td></tr>
+			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>будь-яка</td><td>Видалити один зі власних passkeys викликача; ключ іншої ролі дає <code>404</code>.</td></tr>
+		</tbody>
+	</table>
+	<p><strong>Чому реєстрація потребує пароля.</strong> Якби bearer-токен міг зареєструвати passkey, будь-хто, хто
+		викрав JWT сесії (або довготривалий API-токен), міг би додати власний автентифікатор і зберегти доступ
+		назавжди. Тому реєстрація вимагає свіжих облікових даних HTTP Basic. Бінарні поля в JSON
+		кодуються в Base64URL, як визначає формат WebAuthn JSON.</p>
+
+	<h3>Приклад для браузера</h3>
+<pre><code>const b64 = {
+  dec: s =&gt; Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c =&gt; c.charCodeAt(0)),
+  enc: b =&gt; btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+const base = '/db/mydb/passkey';
+
+// Sign in
+const o = await (await fetch(base + '/login/options', {method: 'POST'})).json();
+const pk = o.publicKey;
+pk.challenge = b64.dec(pk.challenge);
+const cred = await navigator.credentials.get({publicKey: pk});
+const res = await fetch(base + '/login', {method: 'POST', body: JSON.stringify({
+  challenge_id: o.challenge_id,
+  credential: {
+    id: cred.id, rawId: b64.enc(cred.rawId), type: cred.type,
+    response: {
+      authenticatorData: b64.enc(cred.response.authenticatorData),
+      clientDataJSON: b64.enc(cred.response.clientDataJSON),
+      signature: b64.enc(cred.response.signature),
+      userHandle: b64.enc(cred.response.userHandle),
+    },
+  },
+})});
+const {token} = await res.json();   // use as "Authorization: Bearer " + token</code></pre>
+	<p>Реєстрація аналогічна, з <code>navigator.credentials.create()</code> (декодуйте <code>challenge</code>,
+		<code>user.id</code> і кожен <code>excludeCredentials[].id</code>; надсилайте
+		<code>attestationObject</code> і <code>clientDataJSON</code>).
+		У сучасних браузерах <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> і
+		<code>.toJSON()</code> виконують кодування за вас.</p>
+
+	<h3>Примітки щодо безпеки</h3>
+	<ul>
+		<li>Challenge зберігаються в PostgreSQL (unlogged-таблиця), <strong>одноразові</strong> — видаляються в момент
+			пред'явлення, навіть якщо перевірка потім не вдається — і спливають через <code>WEBAUTHN_CHALLENGE_TTL</code>.
+			Прострочені рядки очищуються під час кожного запису; кількість неавтентифікованих challenge для входу обмежена.</li>
+		<li>Верифікація користувача (біометрія / PIN) і виявні (discoverable) облікові дані є обов'язковими.</li>
+		<li>Лічильник підписів, що йде назад (для автентифікаторів, які його використовують), вважається ознакою клонованого
+			ключа і відхиляється. Синхронізовані passkeys завжди повідомляють <code>0</code> і це їх не стосується.</li>
+		<li>Неавтентифіковані спроби входу враховуються в <code>LOGIN_RATE_LIMIT_PER_IP</code>; невдачі повертають
+			однакову відповідь <code>401</code>.</li>
+		<li>Passkeys діють на рівні бази даних, але RP ID — на рівні сервера, тож браузер може запропонувати passkey, зареєстрований
+			для іншої бази даних; у підписі показано <code>role @ database</code>.</li>
+		<li>Таблиці та функції passkeys можна виконувати лише сервісній ролі, ніколи <code>public</code>
+			чи ролі, від імені якої виконується запит.</li>
+		<li>Видані JWT містять інформаційне твердження <code>amr</code>: <code>["hwk"]</code> для passkeys,
+			<code>["pwd"]</code> для входу з паролем.</li>
+	</ul>
+</section>

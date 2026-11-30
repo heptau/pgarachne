@@ -181,6 +181,26 @@ DB_USER=pgarachne
 				<td>Max authentication attempts per client IP across all usernames, so rotating usernames does not bypass the limit. Also counts failed Bearer attempts (invalid JWT or API token). Default: 5× <code>LOGIN_RATE_LIMIT</code>. Set <code>0</code> to disable.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>Enables <a href="../passkeys/">passkey login</a> when set. The WebAuthn Relying Party ID: a bare hostname such as <code>example.com</code> (no scheme, port or path). Requires <code>JWT_SECRET</code> and <code>sql/passkeys.sql</code>. Default: unset (passkeys off).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>Relying Party name shown by authenticators. Default: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>Comma-separated browser origins allowed to run passkey ceremonies, e.g. <code>https://app.example.com</code>. Each must be https (http only for localhost) and its host must equal <code>WEBAUTHN_RP_ID</code> or be a subdomain. Never derived from request headers. Default: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
+				<td>How long a started passkey ceremony stays valid (30s–10m). Default: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
 				<td>Rate limit window duration. Default: <code>1m</code>.</td>

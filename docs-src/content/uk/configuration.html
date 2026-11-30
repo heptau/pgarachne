@@ -181,6 +181,26 @@ DB_USER=pgarachne
 				<td>Максимальна кількість спроб автентифікації на IP-адресу клієнта за всіма іменами користувачів, тож зміна імен користувачів не дозволяє обійти обмеження. Також враховуються невдалі спроби Bearer (недійсний JWT або API-токен). За умовчанням: 5× <code>LOGIN_RATE_LIMIT</code>. Встановіть <code>0</code>, щоб вимкнути.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Необов'язково" aria-label="Необов'язково">○</span></td>
+				<td>Вмикає <a href="../passkeys/">вхід через passkey</a>, якщо задано. WebAuthn Relying Party ID: просте ім'я хоста, наприклад <code>example.com</code> (без схеми, порту чи шляху). Потребує <code>JWT_SECRET</code> і <code>sql/passkeys.sql</code>. За умовчанням: не задано (passkeys вимкнено).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Необов'язково" aria-label="Необов'язково">○</span></td>
+				<td>Назва Relying Party, яку показують автентифікатори. За умовчанням: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Необов'язково" aria-label="Необов'язково">○</span></td>
+				<td>Перелік через кому origin браузера, яким дозволено виконувати passkey-церемонії, напр. <code>https://app.example.com</code>. Кожен має використовувати https (http лише для localhost), а його хост має дорівнювати <code>WEBAUTHN_RP_ID</code> або бути піддоменом. Ніколи не виводиться із заголовків запиту. За умовчанням: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Необов'язково" aria-label="Необов'язково">○</span></td>
+				<td>Як довго залишається чинною розпочата passkey-церемонія (30с–10хв). За умовчанням: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Необов'язково" aria-label="Необов'язково">○</span></td>
 				<td>Тривалість вікна обмеження частоти. За умовчанням: <code>1m</code>.</td>

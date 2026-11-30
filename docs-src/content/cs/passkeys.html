@@ -1,0 +1,101 @@
+---
+title: "Passkeys (WebAuthn)"
+description: "Přihlášení bez hesla pomocí passkeys (WebAuthn / FIDO2), které vrací standardní JWT PgArachne"
+menu:
+  main:
+    name: "Passkeys"
+    weight: 73
+---
+
+<section id="passkeys">
+	<h2>Passkeys (WebAuthn)</h2>
+	<p>Passkeys umožňují uživateli přihlásit se otiskem prstu, obličejem nebo PINem zařízení místo hesla. Úspěšné
+		přihlášení pomocí passkey vrací <strong>stejné JWT</strong> jako <code>POST /{prefix}/{database}/token</code>
+		(<code>{"token", "token_type": "Bearer", "expires_in"}</code>), takže každý další požadavek —
+		<code>SET LOCAL ROLE</code>, volání funkcí, MCP, SSE — funguje přesně jako po přihlášení heslem.</p>
+
+	<h3>Nastavení</h3>
+	<ol>
+		<li>Aplikujte volitelný SQL modul pod rolí, která vlastní schéma <code>pgarachne</code>:
+			<pre><code>psql -d mydb -f sql/passkeys.sql</code></pre></li>
+		<li>Nakonfigurujte gateway (vyžaduje <code>JWT_SECRET</code>):
+			<pre><code>WEBAUTHN_RP_ID=example.com
+WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
+			Relying Party ID je holé jméno hostitele. Každý origin musí být https (http jen pro <code>localhost</code>)
+			a jeho host se musí rovnat RP ID nebo být jeho subdoménou. Chybná konfigurace zastaví server při startu.</li>
+		<li>Pokud je váš front end na jiném originu, přidejte ho také do <code>ALLOWED_ORIGINS</code> (CORS).</li>
+	</ol>
+
+	<h3>Kdo může passkey používat</h3>
+	<p>Passkey je svázán s rolí PostgreSQL. Role musí existovat, mít <code>LOGIN</code>, nesmí být superuživatel,
+		nesmí mít prošlé <code>VALID UNTIL</code> a gateway ji musí moci přepnout ze své servisní role. Kontroluje se to
+		v SQL (<code>pgarachne.passkey_role_ok</code>) při každé registraci <em>i</em> při každém přihlášení.
+		User handle je náhodný a svázaný s OID a názvem role: pokud je role přejmenována, nebo smazána a znovu
+		vytvořena, její staré passkeys přestanou fungovat místo toho, aby se zdědily.</p>
+
+	<h3>Endpointy</h3>
+	<table class="config-table">
+		<thead><tr><th>Endpoint</th><th>Autentizace</th><th>Účel</th></tr></thead>
+		<tbody>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>pouze HTTP Basic</td><td>Zahájí registraci; vrací <code>{challenge_id, publicKey}</code> pro <code>navigator.credentials.create()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>pouze HTTP Basic</td><td>Tělo <code>{challenge_id, device_name?, credential}</code>; uloží klíč. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login/options</code></td><td>žádná</td><td>Zahájí přihlášení s discoverable credential; vrací <code>{challenge_id, publicKey}</code> pro <code>navigator.credentials.get()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login</code></td><td>žádná</td><td>Tělo <code>{challenge_id, credential}</code>; vrací JWT relace.</td></tr>
+			<tr><td><code>GET …/passkey/credentials</code></td><td>libovolná</td><td>Passkeys volajícího (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — nikdy materiál klíče.</td></tr>
+			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>libovolná</td><td>Odstraní jeden z vlastních passkeys volajícího; klíč jiné role vrátí <code>404</code>.</td></tr>
+		</tbody>
+	</table>
+	<p><strong>Proč registrace vyžaduje heslo.</strong> Kdyby bylo možné passkey zaregistrovat pomocí bearer tokenu, kdokoli,
+		kdo ukradl JWT relace (nebo dlouhodobý API token), by mohl přidat vlastní autentizátor a udržet si přístup
+		navždy. Registrace proto vyžaduje čerstvé HTTP Basic přihlašovací údaje. Binární pole v JSON jsou
+		Base64URL, jak určuje formát WebAuthn JSON.</p>
+
+	<h3>Příklad v prohlížeči</h3>
+<pre><code>const b64 = {
+  dec: s =&gt; Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c =&gt; c.charCodeAt(0)),
+  enc: b =&gt; btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+const base = '/db/mydb/passkey';
+
+// Sign in
+const o = await (await fetch(base + '/login/options', {method: 'POST'})).json();
+const pk = o.publicKey;
+pk.challenge = b64.dec(pk.challenge);
+const cred = await navigator.credentials.get({publicKey: pk});
+const res = await fetch(base + '/login', {method: 'POST', body: JSON.stringify({
+  challenge_id: o.challenge_id,
+  credential: {
+    id: cred.id, rawId: b64.enc(cred.rawId), type: cred.type,
+    response: {
+      authenticatorData: b64.enc(cred.response.authenticatorData),
+      clientDataJSON: b64.enc(cred.response.clientDataJSON),
+      signature: b64.enc(cred.response.signature),
+      userHandle: b64.enc(cred.response.userHandle),
+    },
+  },
+})});
+const {token} = await res.json();   // use as "Authorization: Bearer " + token</code></pre>
+	<p>Registrace je obdobná s <code>navigator.credentials.create()</code> (dekódujte <code>challenge</code>,
+		<code>user.id</code> a každé <code>excludeCredentials[].id</code>; odešlete
+		<code>attestationObject</code> a <code>clientDataJSON</code>).
+		V moderních prohlížečích kódování zajišťují <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> a
+		<code>.toJSON()</code>.</p>
+
+	<h3>Bezpečnostní poznámky</h3>
+	<ul>
+		<li>Challenge se ukládají v PostgreSQL (unlogged tabulka), jsou <strong>jednorázové</strong> — po předložení se
+			smažou, i když ověření následně selže — a vyprší po <code>WEBAUTHN_CHALLENGE_TTL</code>.
+			Prošlé řádky se mažou při každém zápisu; počet neautentizovaných přihlašovacích challenge je omezen.</li>
+		<li>Ověření uživatele (biometrie / PIN) a discoverable credentials jsou povinné.</li>
+		<li>Čítač podpisů, který jde zpět (u autentizátorů, které ho používají), se považuje za naklonovaný
+			klíč a je odmítnut. Synchronizované passkeys vždy hlásí <code>0</code> a tím nejsou dotčeny.</li>
+		<li>Neautentizované pokusy o přihlášení se počítají do <code>LOGIN_RATE_LIMIT_PER_IP</code>; neúspěchy vracejí
+			jednotné <code>401</code>.</li>
+		<li>Passkeys jsou pro každou databázi zvlášť, ale RP ID je pro celý server, takže prohlížeč může nabídnout passkey
+			zaregistrovaný pro jinou databázi; štítek zobrazuje <code>role @ database</code>.</li>
+		<li>Tabulky a funkce passkeys může spouštět pouze servisní role, nikdy <code>public</code>
+			ani impersonovaná role.</li>
+		<li>Vydaná JWT nesou informativní claim <code>amr</code>: <code>["hwk"]</code> pro passkeys,
+			<code>["pwd"]</code> pro přihlášení heslem.</li>
+	</ul>
+</section>

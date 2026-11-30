@@ -64,6 +64,14 @@ func NewSigner(opts *Options) *Signer {
 // name. The token is intended to be returned from the POST /{prefix}/{database}/token (login)
 // endpoint and presented as "Authorization: Bearer <token>" on subsequent calls.
 func (s *Signer) Issue(secret, dbRole, dbName string, ttl time.Duration) (string, error) {
+	return s.IssueWithAMR(secret, dbRole, dbName, ttl, nil)
+}
+
+// IssueWithAMR is Issue plus an "amr" (authentication methods references,
+// RFC 8176) claim recording how the session was established, e.g. ["pwd"] for
+// HTTP Basic credentials or ["hwk"] for a passkey. The claim is informational
+// (audit); authorisation never depends on it. A nil/empty amr omits the claim.
+func (s *Signer) IssueWithAMR(secret, dbRole, dbName string, ttl time.Duration, amr []string) (string, error) {
 	if secret == "" {
 		return "", fmt.Errorf("%w: empty secret", ErrInvalidToken)
 	}
@@ -80,6 +88,9 @@ func (s *Signer) Issue(secret, dbRole, dbName string, ttl time.Duration) (string
 		"db_name": dbName,
 		"iat":     now.Unix(),
 		"exp":     now.Add(ttl).Unix(),
+	}
+	if len(amr) > 0 {
+		claims["amr"] = amr
 	}
 	if s.opts.Issuer != "" {
 		claims["iss"] = s.opts.Issuer

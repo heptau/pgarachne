@@ -25,6 +25,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/goccy/go-yaml"
 	"github.com/heptau/pgarachne/internal/auth"
 	"github.com/heptau/pgarachne/internal/config"
@@ -42,6 +43,13 @@ type Server struct {
 	// attacker cannot get a fresh budget by rotating usernames.
 	loginLimiter   *loginLimiter
 	ipLoginLimiter *loginLimiter
+	// passkeyLimiter is the budget for the unauthenticated passkey login routes.
+	passkeyLimiter *loginLimiter
+	// passkeys is nil unless WEBAUTHN_RP_ID is configured (see passkeyEnabled).
+	passkeys *webauthn.WebAuthn
+	// passkeyInitErr is a WebAuthn configuration error found by New; Run
+	// returns it before listening so a bad setup never serves traffic.
+	passkeyInitErr error
 }
 
 var (
@@ -57,16 +65,22 @@ var (
 )
 
 func New(cfg *config.Config) *Server {
-	return &Server{
+	s := &Server{
 		Cfg:            cfg,
 		sseHub:         newSSEHub(cfg),
 		jwtSign:        auth.NewSigner(&auth.Options{Issuer: cfg.JWTIssuer, Audience: cfg.JWTAudience, Leeway: cfg.JWTLeeway}),
 		loginLimiter:   newLoginLimiterFromConfig(cfg),
 		ipLoginLimiter: newIPLoginLimiterFromConfig(cfg),
 	}
+	s.passkeyLimiter = newPasskeyLoginLimiter(cfg)
+	s.passkeys, s.passkeyInitErr = newPasskeyRP(cfg)
+	return s
 }
 
 func (s *Server) Run() error {
+	if s.passkeyInitErr != nil {
+		return fmt.Errorf("invalid WebAuthn configuration: %w", s.passkeyInitErr)
+	}
 	gin.SetMode(gin.ReleaseMode)
 	router := s.buildRouter()
 	metricsRouter := s.buildMetricsRouter()
@@ -233,8 +247,12 @@ func (s *Server) buildRouter() *gin.Engine {
 
 	// CORS setup
 	allowAnyOrigin := len(s.Cfg.AllowedOrigins) == 1 && s.Cfg.AllowedOrigins[0] == "*"
+	allowMethods := []string{"POST", "OPTIONS", "GET"}
+	if s.passkeyEnabled() {
+		allowMethods = append(allowMethods, "DELETE") // DELETE …/passkey/credentials/{id}
+	}
 	router.Use(cors.New(cors.Config{
-		AllowMethods: []string{"POST", "OPTIONS", "GET"},
+		AllowMethods: allowMethods,
 		// The Mcp-* headers are mandatory on every MCP request (see
 		// mcpValidateRequest); without them here a browser-based MCP client
 		// fails its CORS preflight.
@@ -282,6 +300,8 @@ func (s *Server) buildRouter() *gin.Engine {
 	// JWT login: exchanges HTTP Basic credentials for a session token.
 	router.POST("/"+prefix+"/:database/token", s.handleToken)
 	router.POST("/"+prefix+"/:database/token/", s.handleToken)
+	// Passkeys (WebAuthn): registration, login and key management.
+	s.registerPasskeyRoutes(router)
 	// Binary download (single file or ZIP) from set-returning functions.
 	router.POST("/"+prefix+"/:database/file", s.handleFile)
 	router.POST("/"+prefix+"/:database/file/", s.handleFile)
@@ -710,21 +730,30 @@ func (s *Server) handleToken(c *gin.Context) {
 		return
 	}
 
+	s.issueSessionToken(c, login, databaseName, []string{"pwd"})
+}
+
+// issueSessionToken signs the session JWT for an already-authenticated role
+// and writes the standard login response. It is the single exit point shared
+// by every login method (HTTP Basic via /token, passkeys), so all of them
+// return an identical token shape. On failure it writes a 500 and returns
+// false.
+func (s *Server) issueSessionToken(c *gin.Context, dbRole, databaseName string, amr []string) bool {
 	lifetime := time.Duration(s.Cfg.JWTExpiryHours) * time.Hour
-	tokenString, err := s.jwtSign.Issue(s.Cfg.JWTSecret, login, databaseName, lifetime)
+	tokenString, err := s.jwtSign.IssueWithAMR(s.Cfg.JWTSecret, dbRole, databaseName, lifetime, amr)
 	if err != nil {
 		slog.Error("Failed to sign JWT", "error", err)
 		recordLoginResult("error")
 		jsonError(c, http.StatusInternalServerError, 0, "Failed to create session token")
-		return
+		return false
 	}
-
 	recordLoginResult("success")
 	c.JSON(http.StatusOK, gin.H{
 		"token":      tokenString,
 		"token_type": "Bearer",
 		"expires_in": int(lifetime.Seconds()),
 	})
+	return true
 }
 
 func (s *Server) handleHealthCheck(c *gin.Context) {

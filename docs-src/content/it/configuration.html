@@ -180,6 +180,26 @@ DB_USER=pgarachne
 				<td>Numero massimo di tentativi di autenticazione per IP client su tutti i nomi utente, così alternare i nomi non aggira il limite. Conteggia anche i tentativi Bearer falliti (JWT o token API non validi). Predefinito: 5× <code>LOGIN_RATE_LIMIT</code>. <code>0</code> disabilita.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opzionale" aria-label="Opzionale">○</span></td>
+				<td>Se impostato, abilita il <a href="../passkeys/">login con passkey</a>. Il Relying Party ID di WebAuthn: un semplice hostname come <code>example.com</code> (senza schema, porta o percorso). Richiede <code>JWT_SECRET</code> e <code>sql/passkeys.sql</code>. Predefinito: non impostato (passkey disattivate).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opzionale" aria-label="Opzionale">○</span></td>
+				<td>Nome del Relying Party mostrato dagli authenticator. Predefinito: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opzionale" aria-label="Opzionale">○</span></td>
+				<td>Origin del browser, separati da virgola, autorizzati a eseguire le cerimonie passkey, ad es. <code>https://app.example.com</code>. Ognuno deve essere https (http solo per localhost) e il suo host deve coincidere con <code>WEBAUTHN_RP_ID</code> o esserne un sottodominio. Mai derivati dagli header della richiesta. Predefinito: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opzionale" aria-label="Opzionale">○</span></td>
+				<td>Per quanto tempo resta valida una cerimonia passkey avviata (30s–10m). Predefinito: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Opzionale" aria-label="Opzionale">○</span></td>
 				<td>Durata della finestra di rate limit. Predefinito: <code>1m</code>.</td>

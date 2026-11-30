@@ -39,6 +39,13 @@ var (
 		},
 		[]string{"result"},
 	)
+	passkeyEventsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "pgarachne_passkey_events_total",
+			Help: "Passkey ceremonies and key management by event and result.",
+		},
+		[]string{"event", "result"},
+	)
 	jsonrpcRequestsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "pgarachne_jsonrpc_requests_total",
@@ -56,7 +63,7 @@ var (
 )
 
 func init() {
-	prometheus.MustRegister(httpRequestsTotal, httpRequestDuration, authRequestsTotal, loginAttemptsTotal, jsonrpcRequestsTotal, fileRequestsTotal)
+	prometheus.MustRegister(httpRequestsTotal, httpRequestDuration, authRequestsTotal, loginAttemptsTotal, passkeyEventsTotal, jsonrpcRequestsTotal, fileRequestsTotal)
 }
 
 func httpMetricsMiddleware() gin.HandlerFunc {
@@ -82,6 +89,10 @@ func recordAuthResult(authType, result string) {
 
 func recordLoginResult(result string) {
 	loginAttemptsTotal.WithLabelValues(result).Inc()
+}
+
+func recordPasskeyEvent(event, result string) {
+	passkeyEventsTotal.WithLabelValues(event, result).Inc()
 }
 
 func recordJSONRPC(method, result string) {

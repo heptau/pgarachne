@@ -180,6 +180,26 @@ DB_USER=pgarachne
 				<td>Nombre maximum de tentatives d'authentification par IP client, tous noms d'utilisateur confondus, afin que la rotation des noms ne contourne pas la limite. Compte aussi les tentatives Bearer échouées (JWT ou token API invalide). Par défaut : 5× <code>LOGIN_RATE_LIMIT</code>. <code>0</code> désactive.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optionnel" aria-label="Optionnel">○</span></td>
+				<td>Active la <a href="../passkeys/">connexion par passkey</a> lorsqu'il est défini. Le Relying Party ID WebAuthn : un simple nom d'hôte tel que <code>example.com</code> (sans schéma, port ni chemin). Nécessite <code>JWT_SECRET</code> et <code>sql/passkeys.sql</code>. Par défaut : non défini (passkeys désactivées).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optionnel" aria-label="Optionnel">○</span></td>
+				<td>Nom du Relying Party affiché par les authentificateurs. Par défaut : <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optionnel" aria-label="Optionnel">○</span></td>
+				<td>Origines de navigateur, séparées par des virgules, autorisées à exécuter les cérémonies passkey, p. ex. <code>https://app.example.com</code>. Chacune doit être en https (http uniquement pour localhost) et son hôte doit être identique à <code>WEBAUTHN_RP_ID</code> ou en être un sous-domaine. Jamais déduites des en-têtes de requête. Par défaut : <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Optionnel" aria-label="Optionnel">○</span></td>
+				<td>Durée de validité d'une cérémonie passkey démarrée (30s–10m). Par défaut : <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Optionnel" aria-label="Optionnel">○</span></td>
 				<td>Durée de la fenêtre de limitation. Par défaut : <code>1m</code>.</td>

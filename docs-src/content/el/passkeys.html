@@ -1,0 +1,80 @@
+---
+title: "Passkeys (WebAuthn)"
+description: "Σύνδεση χωρίς κωδικό πρόσβασης με passkeys (WebAuthn / FIDO2) που επιστρέφει το τυπικό JWT του PgArachne"
+menu:
+  main:
+    name: "Passkeys"
+    weight: 73
+---
+
+<section id="passkeys">
+	<h2>Passkeys (WebAuthn)</h2>
+	<p>Τα passkeys επιτρέπουν στον χρήστη να συνδεθεί με δακτυλικό αποτύπωμα, πρόσωπο ή PIN της συσκευής αντί για κωδικό πρόσβασης. Μια επιτυχής σύνδεση με passkey επιστρέφει το <strong>ίδιο JWT</strong> με το <code>POST /{prefix}/{database}/token</code>
+		(<code>{"token", "token_type": "Bearer", "expires_in"}</code>), ώστε κάθε επόμενο request — <code>SET LOCAL ROLE</code>, κλήσεις συναρτήσεων, MCP, SSE — να λειτουργεί ακριβώς όπως με σύνδεση με κωδικό πρόσβασης.</p>
+
+	<h3>Ρύθμιση</h3>
+	<ol>
+		<li>Εφαρμόστε το προαιρετικό module SQL ως ο ρόλος που κατέχει το schema <code>pgarachne</code>:
+			<pre><code>psql -d mydb -f sql/passkeys.sql</code></pre></li>
+		<li>Ρυθμίστε το gateway (απαιτεί <code>JWT_SECRET</code>):
+			<pre><code>WEBAUTHN_RP_ID=example.com
+WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
+			Το Relying Party ID είναι απλό hostname. Κάθε origin πρέπει να είναι https (http μόνο για <code>localhost</code>) και ο host του πρέπει να ισούται με το RP ID ή να είναι υποτομέας του. Μια εσφαλμένη ρύθμιση σταματά τον server κατά την εκκίνηση.</li>
+		<li>Αν το front end σας βρίσκεται σε άλλο origin, προσθέστε το και στο <code>ALLOWED_ORIGINS</code> (CORS).</li>
+	</ol>
+
+	<h3>Ποιος μπορεί να χρησιμοποιήσει passkey</h3>
+	<p>Ένα passkey συνδέεται με έναν ρόλο PostgreSQL. Ο ρόλος πρέπει να υπάρχει, να έχει <code>LOGIN</code>, να μην είναι superuser, να μην έχει ληγμένο <code>VALID UNTIL</code> και να μπορεί να αλλαχθεί (switch) από τον ρόλο υπηρεσίας του gateway. Αυτό ελέγχεται σε SQL (<code>pgarachne.passkey_role_ok</code>) σε κάθε εγγραφή <em>και</em> σε κάθε σύνδεση. Το user handle είναι τυχαίο και δεσμεύεται στο OID και το όνομα του ρόλου: αν ένας ρόλος μετονομαστεί ή διαγραφεί και δημιουργηθεί ξανά, τα παλιά του passkeys παύουν να λειτουργούν αντί να κληρονομηθούν.</p>
+
+	<h3>Endpoints</h3>
+	<table class="config-table">
+		<thead><tr><th>Endpoint</th><th>Πιστοποίηση</th><th>Σκοπός</th></tr></thead>
+		<tbody>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>Μόνο HTTP Basic</td><td>Έναρξη εγγραφής· επιστρέφει <code>{challenge_id, publicKey}</code> για το <code>navigator.credentials.create()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>Μόνο HTTP Basic</td><td>Σώμα <code>{challenge_id, device_name?, credential}</code>· αποθηκεύει το κλειδί. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login/options</code></td><td>καμία</td><td>Έναρξη σύνδεσης με discoverable credential· επιστρέφει <code>{challenge_id, publicKey}</code> για το <code>navigator.credentials.get()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/login</code></td><td>καμία</td><td>Σώμα <code>{challenge_id, credential}</code>· επιστρέφει το JWT συνεδρίας.</td></tr>
+			<tr><td><code>GET …/passkey/credentials</code></td><td>οποιαδήποτε</td><td>Τα passkeys του καλούντος (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — ποτέ υλικό κλειδιού.</td></tr>
+			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>οποιαδήποτε</td><td>Αφαίρεση ενός από τα δικά του passkeys του καλούντος· το κλειδί άλλου ρόλου δίνει <code>404</code>.</td></tr>
+		</tbody>
+	</table>
+	<p><strong>Γιατί η εγγραφή απαιτεί τον κωδικό πρόσβασης.</strong> Αν ένα bearer token μπορούσε να εγγράψει passkey, όποιος έκλεβε ένα JWT συνεδρίας (ή ένα μακράς διάρκειας API token) θα μπορούσε να προσθέσει τον δικό του authenticator και να διατηρήσει πρόσβαση για πάντα. Η εγγραφή απαιτεί επομένως φρέσκα διαπιστευτήρια HTTP Basic. Τα δυαδικά πεδία στο JSON είναι Base64URL, όπως ορίζει η μορφή JSON του WebAuthn.</p>
+
+	<h3>Παράδειγμα browser</h3>
+<pre><code>const b64 = {
+  dec: s =&gt; Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c =&gt; c.charCodeAt(0)),
+  enc: b =&gt; btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+const base = '/db/mydb/passkey';
+
+// Σύνδεση
+const o = await (await fetch(base + '/login/options', {method: 'POST'})).json();
+const pk = o.publicKey;
+pk.challenge = b64.dec(pk.challenge);
+const cred = await navigator.credentials.get({publicKey: pk});
+const res = await fetch(base + '/login', {method: 'POST', body: JSON.stringify({
+  challenge_id: o.challenge_id,
+  credential: {
+    id: cred.id, rawId: b64.enc(cred.rawId), type: cred.type,
+    response: {
+      authenticatorData: b64.enc(cred.response.authenticatorData),
+      clientDataJSON: b64.enc(cred.response.clientDataJSON),
+      signature: b64.enc(cred.response.signature),
+      userHandle: b64.enc(cred.response.userHandle),
+    },
+  },
+})});
+const {token} = await res.json();   // χρήση ως "Authorization: Bearer " + token</code></pre>
+	<p>Η εγγραφή είναι ανάλογη με το <code>navigator.credentials.create()</code> (αποκωδικοποιήστε τα <code>challenge</code>, <code>user.id</code> και κάθε <code>excludeCredentials[].id</code>· στείλτε <code>attestationObject</code> και <code>clientDataJSON</code>). Στους σύγχρονους browsers τα <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> και <code>.toJSON()</code> κάνουν την κωδικοποίηση για εσάς.</p>
+
+	<h3>Σημειώσεις ασφαλείας</h3>
+	<ul>
+		<li>Τα challenges αποθηκεύονται στην PostgreSQL (unlogged πίνακας), είναι <strong>μίας χρήσης</strong> — διαγράφονται μόλις παρουσιαστούν, ακόμη κι αν η επαλήθευση αποτύχει στη συνέχεια — και λήγουν μετά από <code>WEBAUTHN_CHALLENGE_TTL</code>. Οι ληγμένες γραμμές καθαρίζονται σε κάθε εγγραφή· τα challenges σύνδεσης χωρίς πιστοποίηση έχουν ανώτατο όριο.</li>
+		<li>Απαιτούνται επαλήθευση χρήστη (βιομετρικά / PIN) και discoverable credentials.</li>
+		<li>Ένας μετρητής υπογραφής που πηγαίνει προς τα πίσω (για authenticators που χρησιμοποιούν μετρητή) θεωρείται κλωνοποιημένο κλειδί και απορρίπτεται. Τα συγχρονισμένα passkeys αναφέρουν πάντα <code>0</code> και δεν επηρεάζονται.</li>
+		<li>Οι προσπάθειες σύνδεσης χωρίς πιστοποίηση προσμετρώνται στο <code>LOGIN_RATE_LIMIT_PER_IP</code>· οι αποτυχίες επιστρέφουν ομοιόμορφο <code>401</code>.</li>
+		<li>Τα passkeys είναι ανά βάση δεδομένων, αλλά το RP ID είναι ανά server, οπότε ένας browser μπορεί να προσφέρει passkey που εγγράφηκε για άλλη βάση· η ετικέτα εμφανίζει <code>role @ database</code>.</li>
+		<li>Οι πίνακες και οι συναρτήσεις των passkeys εκτελούνται μόνο από τον ρόλο υπηρεσίας, ποτέ από το <code>public</code> ή από ρόλο που υποδύεται το gateway.</li>
+		<li>Τα JWT που εκδίδονται φέρουν ενημερωτικό claim <code>amr</code>: <code>["hwk"]</code> για passkeys, <code>["pwd"]</code> για συνδέσεις με κωδικό πρόσβασης.</li>
+	</ul>
+</section>

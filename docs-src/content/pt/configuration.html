@@ -183,6 +183,26 @@ DB_USER=pgarachne
 				<td>Máximo de tentativas de autenticação por IP do cliente entre todos os nomes de usuário, para que alternar nomes não contorne o limite. Também conta tentativas Bearer falhas (JWT ou token de API inválido). Padrão: 5× <code>LOGIN_RATE_LIMIT</code>. Use <code>0</code> para desativar.</td>
 			</tr>
 			<tr>
+				<td><code>WEBAUTHN_RP_ID</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcional" aria-label="Opcional">○</span></td>
+				<td>Quando definido, ativa o <a href="../passkeys/">login com passkey</a>. O Relying Party ID do WebAuthn: um hostname simples como <code>example.com</code> (sem esquema, porta ou caminho). Requer <code>JWT_SECRET</code> e <code>sql/passkeys.sql</code>. Padrão: não definido (passkeys desativadas).</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_DISPLAY_NAME</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcional" aria-label="Opcional">○</span></td>
+				<td>Nome do Relying Party exibido pelos autenticadores. Padrão: <code>PgArachne</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_RP_ORIGINS</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcional" aria-label="Opcional">○</span></td>
+				<td>Origens de navegador separadas por vírgula autorizadas a executar cerimônias de passkey, por exemplo <code>https://app.example.com</code>. Cada uma deve ser https (http apenas para localhost) e seu host deve ser igual a <code>WEBAUTHN_RP_ID</code> ou um subdomínio. Nunca é derivada de cabeçalhos da requisição. Padrão: <code>https://&lt;WEBAUTHN_RP_ID&gt;</code>.</td>
+			</tr>
+			<tr>
+				<td><code>WEBAUTHN_CHALLENGE_TTL</code></td>
+				<td class="req-col"><span class="req-flag req-no" title="Opcional" aria-label="Opcional">○</span></td>
+				<td>Por quanto tempo uma cerimônia de passkey iniciada permanece válida (30s–10m). Padrão: <code>2m</code>.</td>
+			</tr>
+			<tr>
 				<td><code>LOGIN_RATE_WINDOW</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Opcional" aria-label="Opcional">○</span></td>
 				<td>Duração da janela do rate limit. Padrão: <code>1m</code>.</td>
