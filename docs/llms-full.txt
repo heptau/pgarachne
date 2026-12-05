@@ -778,6 +778,14 @@ Security (JWT & login)
 
 `LOGIN_RATE_LIMIT_PER_IP` | ○ | Max authentication attempts per client IP across all usernames, so rotating usernames does not bypass the limit. Also counts failed Bearer attempts (invalid JWT or API token). Default: 5× `LOGIN_RATE_LIMIT`. Set `0` to disable.
 
+`WEBAUTHN_RP_ID` | ○ | Enables passkey login when set. The WebAuthn Relying Party ID: a bare hostname such as `example.com` (no scheme, port or path). Requires `JWT_SECRET` and `sql/passkeys.sql`. Default: unset (passkeys off).
+
+`WEBAUTHN_RP_DISPLAY_NAME` | ○ | Relying Party name shown by authenticators. Default: `PgArachne`.
+
+`WEBAUTHN_RP_ORIGINS` | ○ | Comma-separated browser origins allowed to run passkey ceremonies, e.g. `https://app.example.com`. Each must be https (http only for localhost) and its host must equal `WEBAUTHN_RP_ID` or be a subdomain. Never derived from request headers. Default: `https://<WEBAUTHN_RP_ID>`.
+
+`WEBAUTHN_CHALLENGE_TTL` | ○ | How long a started passkey ceremony stays valid (30s–10m). Default: `2m`.
+
 `LOGIN_RATE_WINDOW` | ○ | Rate limit window duration. Default: `1m`.
 
 Login rate limiting is per instance (in-memory). In multi-instance deployments, use a shared limiter if you need global enforcement.
@@ -1310,6 +1318,127 @@ include `path` and `content` columns is reported by
 `capabilities` with `"kind": "file"` and endpoint `/file`. The OpenAPI spec
 documents a real `POST /{prefix}/{database}/file` operation (only for roles that can execute a file
 function); file functions are not exposed as MCP tools.
+
+
+---
+
+# Passkeys (WebAuthn)
+
+URL: https://www.pgarachne.com/en/passkeys/
+
+## Passkeys (WebAuthn)
+
+Passkeys let a user sign in with a fingerprint, face or device PIN instead of a password. A successful
+passkey login returns the same JWT as `POST /{prefix}/{database}/token`
+(`{"token", "token_type": "Bearer", "expires_in"}`), so every later request —
+`SET LOCAL ROLE`, function calls, MCP, SSE — works exactly as with a password login.
+
+### Setup
+
+- Apply the optional SQL module as the role that owns the `pgarachne` schema:
+
+```
+psql -d mydb -f sql/passkeys.sql
+```
+
+- Configure the gateway (requires `JWT_SECRET`):
+
+```
+WEBAUTHN_RP_ID=example.com
+WEBAUTHN_RP_ORIGINS=https://app.example.com
+```
+
+The Relying Party ID is a bare hostname. Each origin must be https (http only for `localhost`)
+and its host must equal the RP ID or be a subdomain of it. A bad configuration stops the server at startup.
+
+- If your front end is on another origin, add it to `ALLOWED_ORIGINS` as well (CORS).
+
+### Who can use a passkey
+
+A passkey is bound to a PostgreSQL role. The role must exist, have `LOGIN`, not be a superuser,
+not have an expired `VALID UNTIL`, and be switchable by the gateway's service role. This is
+checked in SQL (`pgarachne.passkey_role_ok`) on every registration and every login.
+The user handle is random and bound to the role's OID and name: if a role is renamed, or dropped and
+re-created, its old passkeys stop working instead of being inherited.
+
+### Endpoints
+
+Endpoint | Auth | Purpose
+
+`POST …/passkey/register/options` | HTTP Basic only | Start enrolling; returns `{challenge_id, publicKey}` for `navigator.credentials.create()`.
+
+`POST …/passkey/register` | HTTP Basic only | Body `{challenge_id, device_name?, credential}`; stores the key. `201`.
+
+`POST …/passkey/login/options` | none | Start a discoverable login; returns `{challenge_id, publicKey}` for `navigator.credentials.get()`.
+
+`POST …/passkey/login` | none | Body `{challenge_id, credential}`; returns the session JWT.
+
+`GET …/passkey/credentials` | any | The caller's passkeys (`credential_id`, `device_name`, `created_at`, `last_used_at`) — never key material.
+
+`DELETE …/passkey/credentials/{credential_id}` | any | Remove one of the caller's own passkeys; another role's key yields `404`.
+
+Why registration needs the password. If a bearer token could enrol a passkey, anyone who
+stole a session JWT (or a long-lived API token) could add their own authenticator and keep access
+forever. Enrolment therefore requires fresh HTTP Basic credentials. Binary fields in the JSON are
+Base64URL, as the WebAuthn JSON format specifies.
+
+### Browser example
+
+```
+const b64 = {
+  dec: s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)),
+  enc: b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+};
+const base = '/db/mydb/passkey';
+
+// Sign in
+const o = await (await fetch(base + '/login/options', {method: 'POST'})).json();
+const pk = o.publicKey;
+pk.challenge = b64.dec(pk.challenge);
+const cred = await navigator.credentials.get({publicKey: pk});
+const res = await fetch(base + '/login', {method: 'POST', body: JSON.stringify({
+  challenge_id: o.challenge_id,
+  credential: {
+    id: cred.id, rawId: b64.enc(cred.rawId), type: cred.type,
+    response: {
+      authenticatorData: b64.enc(cred.response.authenticatorData),
+      clientDataJSON: b64.enc(cred.response.clientDataJSON),
+      signature: b64.enc(cred.response.signature),
+      userHandle: b64.enc(cred.response.userHandle),
+    },
+  },
+})});
+const {token} = await res.json();   // use as "Authorization: Bearer " + token
+```
+
+Registration is analogous with `navigator.credentials.create()` (decode `challenge`,
+`user.id` and each `excludeCredentials[].id`; send
+`attestationObject` and `clientDataJSON`).
+In modern browsers `PublicKeyCredential.parseCreationOptionsFromJSON()` and
+`.toJSON()` do the encoding for you.
+
+### Security notes
+
+- Challenges are stored in PostgreSQL (an unlogged table), are single-use — deleted when
+presented, even if verification then fails — and expire after `WEBAUTHN_CHALLENGE_TTL`.
+Expired rows are swept on every write; unauthenticated login challenges are capped.
+
+- User verification (biometric / PIN) and discoverable credentials are required.
+
+- A signature counter that goes backwards (for authenticators that use one) is treated as a cloned
+key and refused. Synced passkeys always report `0` and are not affected.
+
+- Unauthenticated login attempts count against `LOGIN_RATE_LIMIT_PER_IP`; failures return a
+uniform `401`.
+
+- Passkeys are per database, but the RP ID is per server, so a browser may offer a passkey registered for
+another database; the label shows `role @ database`.
+
+- The passkey tables and functions are executable only by the service role, never by `public`
+or an impersonated role.
+
+- Issued JWTs carry an informational `amr` claim: `["hwk"]` for passkeys,
+`["pwd"]` for password logins.
 
 
 ---

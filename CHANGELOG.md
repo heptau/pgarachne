@@ -13,6 +13,7 @@ Dates are the day the corresponding Git tag was created (UTC).
 - Session JWTs now carry an informational `amr` claim (`["pwd"]` for HTTP Basic logins, `["hwk"]` for passkeys). Authorisation never depends on it.
 - Prometheus counter `pgarachne_passkey_events_total{event,result}`.
 - CORS preflight now allows the `DELETE` method (used by `DELETE …/passkey/credentials/{id}`).
+- Docs site: the home page `<head>` now carries schema.org JSON-LD for `SoftwareApplication` (name, description, operating systems, MIT licence, download link, repository) and `WebSite`, so search engines recognise PgArachne as a concrete piece of software rather than an article.
 
 ## [3.0.1] - 2026-11-12
 

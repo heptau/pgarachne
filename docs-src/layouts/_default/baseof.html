@@ -55,6 +55,47 @@
 		"isPartOf" (dict "@type" "WebSite" "name" "PgArachne" "url" (.Site.BaseURL | absURL))
 	}}
 	<script type="application/ld+json">{{ $jsonLD | jsonify | safeJS }}</script>
+	{{ if .IsHome }}
+	{{/* Home page only: tell search engines this is a concrete piece of software
+	     (SoftwareApplication) living on a website (WebSite), not a blog article.
+	     Both nodes share @id so other pages' "isPartOf" can point at them. */}}
+	{{ $siteURL := .Site.Home.Permalink }}
+	{{ $siteLD := dict
+		"@context" "https://schema.org"
+		"@graph" (slice
+			(dict
+				"@type" "WebSite"
+				"@id" (printf "%s#website" $siteURL)
+				"name" "PgArachne"
+				"url" $siteURL
+				"description" .Site.Params.description
+				"inLanguage" .Site.Language.Lang
+				"publisher" (dict "@id" (printf "%s#software" $siteURL))
+			)
+			(dict
+				"@type" "SoftwareApplication"
+				"@id" (printf "%s#software" $siteURL)
+				"name" "PgArachne"
+				"description" .Site.Params.description
+				"url" $siteURL
+				"applicationCategory" "DeveloperApplication"
+				"applicationSubCategory" "API gateway"
+				"operatingSystem" "macOS, Linux, Windows"
+				"license" "https://opensource.org/license/mit"
+				"downloadUrl" "https://github.com/heptau/pgarachne/releases/latest"
+				"installUrl" "https://github.com/heptau/pgarachne/releases/latest"
+				"codeRepository" "https://github.com/heptau/pgarachne"
+				"sameAs" (slice "https://github.com/heptau/pgarachne")
+				"programmingLanguage" "Go"
+				"isAccessibleForFree" true
+				"image" ("/assets/pgarachne-logo.webp" | absURL)
+				"offers" (dict "@type" "Offer" "price" "0" "priceCurrency" "USD")
+				"author" (dict "@type" "Person" "name" "Zbyněk Vanžura")
+			)
+		)
+	}}
+	<script type="application/ld+json">{{ $siteLD | jsonify | safeJS }}</script>
+	{{ end }}
 	{{ if not .IsHome }}
 	{{ $homeName := i18n "nav_home" }}
 	{{ $position := 1 }}
