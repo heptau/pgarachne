@@ -30,10 +30,10 @@ func passkeyTestConfig(rpID string) *config.Config {
 	return cfg
 }
 
-func doPasskeyReq(t *testing.T, srv *Server, method, path string, hdr map[string]string, body string) *httptest.ResponseRecorder {
+func doPasskeyReq(t *testing.T, srv *Server, method, path string, hdr map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	req := httptest.NewRequest(method, path, bytes.NewBufferString(`{}`))
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range hdr {
 		req.Header.Set(k, v)
@@ -139,7 +139,7 @@ func TestPasskeyRoutesDisabled(t *testing.T) {
 		{"GET", "/db/x/passkey/credentials"},
 		{"DELETE", "/db/x/passkey/credentials/AAAA"},
 	} {
-		rec := doPasskeyReq(t, srv, rt.method, rt.path, nil, `{}`)
+		rec := doPasskeyReq(t, srv, rt.method, rt.path, nil)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404 when passkeys are disabled", rt.method, rt.path, rec.Code)
 		}
@@ -153,7 +153,7 @@ func TestPasskeyDisabledWithoutJWT(t *testing.T) {
 	if srv.passkeyEnabled() {
 		t.Fatal("passkeys must stay off without JWT_SECRET")
 	}
-	if rec := doPasskeyReq(t, srv, "POST", "/db/x/passkey/login/options", nil, `{}`); rec.Code != http.StatusNotFound {
+	if rec := doPasskeyReq(t, srv, "POST", "/db/x/passkey/login/options", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
@@ -166,10 +166,10 @@ func TestPasskeyRegistrationRejectsNonBasicAuth(t *testing.T) {
 		t.Fatalf("init: %v", srv.passkeyInitErr)
 	}
 	for _, path := range []string{"/db/x/passkey/register/options", "/db/x/passkey/register"} {
-		if rec := doPasskeyReq(t, srv, "POST", path, nil, `{}`); rec.Code != http.StatusUnauthorized {
+		if rec := doPasskeyReq(t, srv, "POST", path, nil); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without auth = %d, want 401", path, rec.Code)
 		}
-		rec := doPasskeyReq(t, srv, "POST", path, map[string]string{"Authorization": "Bearer abc.def.ghi"}, `{}`)
+		rec := doPasskeyReq(t, srv, "POST", path, map[string]string{"Authorization": "Bearer abc.def.ghi"})
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s with bearer = %d, want 403", path, rec.Code)
 		}
@@ -178,7 +178,7 @@ func TestPasskeyRegistrationRejectsNonBasicAuth(t *testing.T) {
 
 func TestPasskeyInvalidDatabaseName(t *testing.T) {
 	srv := New(passkeyTestConfig("example.com"))
-	rec := doPasskeyReq(t, srv, "POST", "/db/bad%20name/passkey/login/options", nil, `{}`)
+	rec := doPasskeyReq(t, srv, "POST", "/db/bad%20name/passkey/login/options", nil)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
 	}

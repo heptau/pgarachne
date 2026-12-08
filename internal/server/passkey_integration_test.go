@@ -588,7 +588,7 @@ func TestPasskeyTablesNotReachableByImpersonatedRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`SELECT set_config('role', $1, true)`, pkUserA); err != nil {
 		t.Skipf("cannot SET ROLE: %v", err)
 	}
@@ -600,7 +600,7 @@ func TestPasskeyTablesNotReachableByImpersonatedRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx2.Rollback()
+	defer func() { _ = tx2.Rollback() }()
 	_, _ = tx2.Exec(`SELECT set_config('role', $1, true)`, pkUserA)
 	if _, err := tx2.Exec(`SELECT pgarachne.passkey_delete('x', '\x00')`); err == nil {
 		t.Fatal("impersonated role must not execute passkey functions")
