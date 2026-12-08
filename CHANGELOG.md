@@ -7,6 +7,8 @@ Dates are the day the corresponding Git tag was created (UTC).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-08
+
 ### Added
 
 - **Passkey (WebAuthn / FIDO2) login.** A passkey login returns the same `{token, token_type, expires_in}` JWT as `POST /{prefix}/{database}/token`, so everything after login (auth middleware, `SET LOCAL ROLE`, function calls) is unchanged. New endpoints under `/{prefix}/{database}/passkey/`: `register/options` + `register` (enrol; **HTTP Basic credentials only** — a JWT or API token is refused, so a stolen session cannot be turned into permanent access), `login/options` + `login` (unauthenticated, discoverable credentials), `GET credentials` and `DELETE credentials/{credential_id}` (list/remove the caller's own keys; no key material is ever returned). Enabled by setting `WEBAUTHN_RP_ID` (plus optional `WEBAUTHN_RP_DISPLAY_NAME`, `WEBAUTHN_RP_ORIGINS`, `WEBAUTHN_CHALLENGE_TTL`); requires `JWT_SECRET` and the new optional `sql/passkeys.sql` module. Passkeys are bound to a PostgreSQL role that can log in, is not a superuser, has no expired `VALID UNTIL` and is switchable by the service role — checked in SQL on every registration and login. Challenges are stored in PostgreSQL (unlogged table), are single-use and expire; the user handle is random (not derived from the role name) and bound to the role's OID and name, so a renamed or dropped-and-recreated role never inherits passkeys. Unauthenticated passkey routes use their own rate budget (4× `LOGIN_RATE_LIMIT_PER_IP`, charged before any database access), answer identically for missing/unreachable databases and a missing module, and a role may register at most 20 passkeys.
