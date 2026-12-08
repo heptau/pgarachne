@@ -93,8 +93,7 @@ menu:
 			Verbindung als der tatsächliche Benutzer läuft.</li>
 		<li>Verbindungs-Pools werden pro Benutzer für maximal 5 Minuten vorgehalten. Nach einer
 			Passwortänderung laufen alte Verbindungen innerhalb dieses Zeitfensters ab.</li>
-		<li>Damit Idempotency Keys mit direkten Zugangsdaten funktionieren, erteilen Sie dem Benutzer
-			<code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li>Damit Idempotency Keys mit direkten Zugangsdaten funktionieren, erteilen Sie dem Benutzer <code>INSERT ON pgarachne.requests</code> (<code>pgarachne.save_idempotency_key</code> darf jeder ausführen). Keys sind pro Rolle getrennt: ein Benutzer kann Keys nur für sich selbst oder für Rollen reservieren, deren Mitglied er ist, und sieht fremde Keys nicht.</li>
 	</ul>
 
 	<div class="warning">

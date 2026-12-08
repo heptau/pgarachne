@@ -125,7 +125,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Optionnel" aria-label="Optionnel">○</span></td>
-				<td>Chemin du fichier PID du daemon utilisé par <code>-start</code>/<code>-stop</code>. Par défaut : cache utilisateur (fallback : dossier temporaire).</td>
+				<td>Chemin du fichier PID du daemon utilisé par <code>-start</code>/<code>-stop</code>. Par défaut : cache utilisateur (fallback : <code>pgarachne-&lt;uid&gt;</code> dans le dossier temporaire). Le fichier est écrit de façon atomique et <code>-stop</code> n'accepte qu'un fichier ordinaire appartenant à l'utilisateur courant.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

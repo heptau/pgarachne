@@ -126,7 +126,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Προαιρετικό" aria-label="Προαιρετικό">○</span></td>
-				<td>Διαδρομή προς το αρχείο PID του daemon που χρησιμοποιείται από τα <code>-start</code>/<code>-stop</code>. Προεπιλογή: κατάλογος cache χρήστη OS (fallback: κατάλογος temp).</td>
+				<td>Διαδρομή προς το αρχείο PID του daemon που χρησιμοποιείται από τα <code>-start</code>/<code>-stop</code>. Προεπιλογή: κατάλογος cache χρήστη OS (fallback: <code>pgarachne-&lt;uid&gt;</code> στον κατάλογο temp). Το αρχείο γράφεται ατομικά και το <code>-stop</code> δέχεται μόνο κανονικό αρχείο που ανήκει στον τρέχοντα χρήστη.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

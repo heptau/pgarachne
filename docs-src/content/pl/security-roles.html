@@ -93,8 +93,7 @@ menu:
 			połączenie działa jako rzeczywisty użytkownik.</li>
 		<li>Poole połączeń są utrzymywane osobno dla każdego użytkownika, z maksymalnym czasem życia 5 minut. Po
 			zmianie hasła stare połączenia wygasają w tym okresie.</li>
-		<li>Aby klucze idempotencji działały z bezpośrednimi danymi logowania, przyznaj użytkownikowi uprawnienie
-			<code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li>Aby klucze idempotencji działały z bezpośrednimi danymi logowania, przyznaj użytkownikowi <code>INSERT ON pgarachne.requests</code> (<code>pgarachne.save_idempotency_key</code> może wykonywać każdy). Klucze są rozdzielone według ról: użytkownik może rezerwować klucze tylko dla siebie lub dla ról, których jest członkiem, i nie widzi kluczy innych.</li>
 	</ul>
 
 	<div class="warning">

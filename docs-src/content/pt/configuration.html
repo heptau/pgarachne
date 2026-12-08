@@ -126,7 +126,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Opcional" aria-label="Opcional">○</span></td>
-				<td>Caminho do arquivo PID do daemon usado por <code>-start</code>/<code>-stop</code>. Padrão: cache do usuário (fallback: diretório temporário).</td>
+				<td>Caminho do arquivo PID do daemon usado por <code>-start</code>/<code>-stop</code>. Padrão: cache do usuário (fallback: <code>pgarachne-&lt;uid&gt;</code> no diretório temporário). O arquivo é gravado de forma atômica e <code>-stop</code> só aceita um arquivo comum pertencente ao usuário atual.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

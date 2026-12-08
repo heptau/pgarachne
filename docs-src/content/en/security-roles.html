@@ -92,8 +92,7 @@ menu:
 			connection runs as the actual user.</li>
 		<li>Connection pools are kept per user for efficiency, with a maximum lifetime of 5 minutes. After a
 			password change, old connections expire within that window.</li>
-		<li>For idempotency keys to work with direct credentials, grant the user
-			<code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li>For idempotency keys to work with direct credentials, grant the user <code>INSERT ON pgarachne.requests</code> (everyone may execute <code>pgarachne.save_idempotency_key</code>). Keys are scoped per role: a user can only reserve keys for itself or for roles it is a member of, and cannot read other roles' keys.</li>
 	</ul>
 
 	<div class="warning">

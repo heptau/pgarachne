@@ -91,8 +91,7 @@ menu:
 			protože spojení běží přímo pod daným uživatelem.</li>
 		<li>Connection pooly jsou udržovány pro každého uživatele zvlášť a mají maximální dobu životnosti 5 minut.
 			Po změně hesla stará spojení vyprší během tohoto okna.</li>
-		<li>Aby idempotency klíče fungovaly s přímým přihlášením, udělte uživateli oprávnění
-			<code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li>Aby idempotency klíče fungovaly s přímým přihlášením, udělte uživateli <code>INSERT ON pgarachne.requests</code> (<code>pgarachne.save_idempotency_key</code> smí spouštět každý). Klíče jsou oddělené podle role: uživatel může rezervovat klíče jen pro sebe nebo pro role, jejichž je členem, a cizí klíče nevidí.</li>
 	</ul>
 
 	<div class="warning">

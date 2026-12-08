@@ -99,8 +99,7 @@ menu:
 		<li>Les pools de connexions sont conservés par utilisateur pour l'efficacité, avec une durée de vie
 			maximale de 5 minutes. Après un changement de mot de passe, les anciennes connexions expirent
 			dans cette fenêtre.</li>
-		<li>Pour que les clés d'idempotence fonctionnent avec les identifiants directs, accordez à
-			l'utilisateur <code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li>Pour que les clés d'idempotence fonctionnent avec les identifiants directs, accordez à l'utilisateur <code>INSERT ON pgarachne.requests</code> (tout le monde peut exécuter <code>pgarachne.save_idempotency_key</code>). Les clés sont cloisonnées par rôle : un utilisateur ne peut réserver des clés que pour lui-même ou pour les rôles dont il est membre, et ne peut pas lire celles des autres.</li>
 	</ul>
 
 	<div class="warning">

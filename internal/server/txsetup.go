@@ -35,9 +35,8 @@ var (
 //     otherwise, mapped to errSetRoleFailed). For JWT/API-token auth this runs as the service user
 //     (DB_USER) before SET LOCAL ROLE, so no extra grants are needed on the
 //     client role. For direct auth the check runs as the authenticated user;
-//     the operator must grant EXECUTE ON FUNCTION
-//     pgarachne.save_idempotency_key to that role if idempotency keys are
-//     required.
+//     the operator must grant INSERT ON pgarachne.requests to that role if
+//     idempotency keys are required (EXECUTE is granted to public).
 //  3. SET LOCAL ROLE (when dbRole != "") — switches to the authenticated role
 //     so Row-Level Security and function permissions are enforced correctly.
 //     Skipped for direct auth (dbRole == ""), where the connection is already

@@ -93,8 +93,7 @@ menu:
 			perché la connessione viene eseguita come l'utente reale.</li>
 		<li>I pool di connessioni sono mantenuti per utente per efficienza, con una durata massima di 5 minuti.
 			Dopo un cambio di password, le vecchie connessioni scadono entro quella finestra temporale.</li>
-		<li>Perché le chiavi di idempotenza funzionino con le credenziali dirette, concedi all'utente
-			<code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li>Perché le chiavi di idempotenza funzionino con le credenziali dirette, concedi all'utente <code>INSERT ON pgarachne.requests</code> (chiunque può eseguire <code>pgarachne.save_idempotency_key</code>). Le chiavi sono separate per ruolo: un utente può riservare chiavi solo per sé o per i ruoli di cui è membro, e non può leggere quelle degli altri.</li>
 	</ul>
 
 	<div class="warning">

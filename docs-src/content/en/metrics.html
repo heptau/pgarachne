@@ -13,7 +13,7 @@ menu:
 	<ul>
 		<li><code>pgarachne_http_requests_total</code>, <code>pgarachne_http_request_duration_seconds</code></li>
 		<li><code>pgarachne_auth_requests_total</code>, <code>pgarachne_login_attempts_total</code></li>
-		<li><code>pgarachne_jsonrpc_requests_total</code></li>
+		<li><code>pgarachne_jsonrpc_requests_total</code> &mdash; JSON-RPC and MCP tool calls by method and result. The <code>method</code> label (also on <code>pgarachne_file_requests_total</code>) holds at most 500 distinct function names; requests rejected before authentication and calls to non-existent functions are counted as <code>unknown</code>, names beyond the limit as <code>other</code>.</li>
 		<li><code>pgarachne_file_requests_total</code> &mdash; <code>/file</code> calls by method and result (<code>success</code>, <code>empty</code>, <code>error</code>, <code>duplicate</code>)</li>
 		<li><code>pgarachne_sse_clients</code>, <code>pgarachne_sse_channels</code>, <code>pgarachne_sse_client_drops_total</code></li>
 		<li><code>pgarachne_sse_events_forwarded_total</code> &mdash; PostgreSQL NOTIFY events dispatched to SSE clients, labelled by database</li>

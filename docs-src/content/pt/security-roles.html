@@ -98,8 +98,7 @@ menu:
 			são aplicadas normalmente, pois a conexão é executada como o próprio usuário.</li>
 		<li>Os pools de conexão são mantidos por usuário para maior eficiência, com um tempo de vida máximo de
 			5 minutos. Após uma alteração de senha, as conexões antigas expiram dentro dessa janela.</li>
-		<li>Para que as chaves de idempotência funcionem com credenciais diretas, conceda ao usuário
-			<code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li>Para que as chaves de idempotência funcionem com credenciais diretas, conceda ao usuário <code>INSERT ON pgarachne.requests</code> (qualquer um pode executar <code>pgarachne.save_idempotency_key</code>). As chaves são separadas por papel: um usuário só pode reservar chaves para si mesmo ou para papéis dos quais é membro, e não consegue ler as chaves de outros.</li>
 	</ul>
 
 	<h3>Comparação dos métodos de autenticação</h3>

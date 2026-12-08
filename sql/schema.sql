@@ -630,7 +630,7 @@ LANGUAGE plpgsql
 AS $fn$
 DECLARE
    v_scope text := COALESCE(NULLIF(_scope, ''), current_user::text);
-   v_saved boolean;
+   v_rows  bigint;
 BEGIN
    IF _key IS NULL THEN
       RETURN FALSE;
@@ -658,12 +658,16 @@ BEGIN
    -- '00000000-0000-0000-0000-000000000001' would otherwise collide). The
    -- scope is length-prefixed: with a bare "scope:key" concatenation, role
    -- "a" with key "b:c" and role "a:b" with key "c" hash identically.
+   -- No conflict target and no RETURNING: both would require SELECT on the
+   -- table, and a direct-credential user then needs only INSERT (it cannot
+   -- read other roles' reserved keys). The primary key is the only unique
+   -- constraint, so "DO NOTHING" without a target means the same thing.
    INSERT INTO pgarachne.requests (idempotency_id)
    VALUES (md5(length(v_scope)::text || ':' || v_scope || ':' || _key)::uuid)
-   ON CONFLICT (idempotency_id) DO NOTHING
-   RETURNING TRUE INTO v_saved;
+   ON CONFLICT DO NOTHING;
+   GET DIAGNOSTICS v_rows = ROW_COUNT;
 
-   RETURN COALESCE(v_saved, FALSE);
+   RETURN v_rows = 1;
 END;
 $fn$;
 

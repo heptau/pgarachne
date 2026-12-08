@@ -126,7 +126,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Необов'язково" aria-label="Необов'язково">○</span></td>
-				<td>Шлях до PID-файлу демона, що використовується для <code>-start</code>/<code>-stop</code>. За умовчанням: кеш-каталог користувача ОС (запасний варіант: тимчасовий каталог).</td>
+				<td>Шлях до PID-файлу демона, що використовується для <code>-start</code>/<code>-stop</code>. За умовчанням: кеш-каталог користувача ОС (запасний варіант: <code>pgarachne-&lt;uid&gt;</code> у тимчасовому каталозі). Файл записується атомарно, а <code>-stop</code> приймає лише звичайний файл, що належить поточному користувачеві.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

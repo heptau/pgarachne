@@ -126,7 +126,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Opcjonalne" aria-label="Opcjonalne">○</span></td>
-				<td>Ścieżka do pliku PID demona używanego przez <code>-start</code>/<code>-stop</code>. Domyślnie: katalog cache użytkownika systemu operacyjnego (fallback: katalog tymczasowy).</td>
+				<td>Ścieżka do pliku PID demona używanego przez <code>-start</code>/<code>-stop</code>. Domyślnie: katalog cache użytkownika systemu operacyjnego (fallback: <code>pgarachne-&lt;uid&gt;</code> w katalogu tymczasowym). Plik jest zapisywany atomowo, a <code>-stop</code> akceptuje tylko zwykły plik należący do bieżącego użytkownika.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

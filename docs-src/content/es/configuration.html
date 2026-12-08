@@ -125,7 +125,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Opcional" aria-label="Opcional">○</span></td>
-				<td>Ruta del archivo PID del demonio usado por <code>-start</code>/<code>-stop</code>. Predeterminado: caché de usuario (fallback: directorio temporal).</td>
+				<td>Ruta del archivo PID del demonio usado por <code>-start</code>/<code>-stop</code>. Predeterminado: caché de usuario (fallback: <code>pgarachne-&lt;uid&gt;</code> en el directorio temporal). El archivo se escribe de forma atómica y <code>-stop</code> solo acepta un archivo normal propiedad del usuario actual.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

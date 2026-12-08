@@ -93,8 +93,7 @@ menu:
 		<li><strong>Sin SET LOCAL ROLE:</strong> PgArachne se conecta directamente como el usuario indicado, sin cambio de rol.</li>
 		<li><strong>Pool de conexiones por usuario:</strong> cada usuario dispone de su propio pool con una vida útil de 5 minutos.</li>
 		<li><strong>JWT opcional:</strong> este método no requiere configurar <code>JWT_SECRET</code>.</li>
-		<li><strong>Claves de idempotencia:</strong> para que funcionen con credenciales directas, otorgue al usuario
-			<code>EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)</code>.</li>
+		<li><strong>Claves de idempotencia:</strong> para que funcionen con credenciales directas, otorgue al usuario <code>INSERT ON pgarachne.requests</code> (cualquiera puede ejecutar <code>pgarachne.save_idempotency_key</code>). Las claves están separadas por rol: un usuario solo puede reservar claves para sí mismo o para roles de los que es miembro, y no puede leer las claves de otros.</li>
 	</ul>
 
 	<h3>Comparativa de métodos de autenticación</h3>

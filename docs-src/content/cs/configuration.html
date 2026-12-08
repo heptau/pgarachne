@@ -127,7 +127,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Volitelné" aria-label="Volitelné">○</span></td>
-				<td>Cesta k PID souboru démona používanému při <code>-start</code>/<code>-stop</code>. Výchozí: cache adresář uživatele (fallback: temp adresář).</td>
+				<td>Cesta k PID souboru démona používanému při <code>-start</code>/<code>-stop</code>. Výchozí: cache adresář uživatele (fallback: <code>pgarachne-&lt;uid&gt;</code> v temp adresáři). Soubor se zapisuje atomicky a <code>-stop</code> přijme jen běžný soubor, který patří aktuálnímu uživateli.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

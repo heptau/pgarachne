@@ -128,7 +128,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
-				<td>Pfad zur Daemon-PID-Datei für <code>-start</code>/<code>-stop</code>. Standard: User-Cache-Verzeichnis (Fallback: Temp-Verzeichnis).</td>
+				<td>Pfad zur Daemon-PID-Datei für <code>-start</code>/<code>-stop</code>. Standard: User-Cache-Verzeichnis (Fallback: <code>pgarachne-&lt;uid&gt;</code> im Temp-Verzeichnis). Die Datei wird atomar geschrieben, und <code>-stop</code> akzeptiert nur eine reguläre Datei, die dem aktuellen Benutzer gehört.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>

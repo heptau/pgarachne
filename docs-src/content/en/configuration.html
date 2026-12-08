@@ -126,7 +126,7 @@ DB_USER=pgarachne
 			<tr>
 				<td><code>PID_FILE</code></td>
 				<td class="req-col"><span class="req-flag req-no" title="Optional" aria-label="Optional">○</span></td>
-				<td>Path to daemon PID file used by <code>-start</code>/<code>-stop</code>. Default: OS user cache dir (fallback: temp dir).</td>
+				<td>Path to daemon PID file used by <code>-start</code>/<code>-stop</code>. Default: OS user cache dir (fallback: <code>pgarachne-&lt;uid&gt;</code> in the temp dir). The file is written atomically, and <code>-stop</code> only accepts a regular file owned by the current user.</td>
 			</tr>
 			<tr>
 				<td><code>ALLOWED_ORIGINS</code></td>
