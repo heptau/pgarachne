@@ -317,6 +317,10 @@ AS $$
 	WITH gone AS (
 		DELETE FROM pgarachne.webauthn_credentials c
 		USING pgarachne.webauthn_users u
+		-- Bound to the role's OID as well as its name (like passkey_list): a
+		-- role that took over the name of a dropped or renamed one must not
+		-- be able to touch the previous identity's passkeys.
+		JOIN pg_catalog.pg_roles r ON r.oid = u.role_oid AND r.rolname = u.role_name
 		WHERE c.user_handle = u.user_handle
 			AND u.role_name = p_role
 			AND c.credential_id = p_credential_id

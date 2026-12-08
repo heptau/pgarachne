@@ -626,25 +626,48 @@ DROP FUNCTION IF EXISTS pgarachne.save_idempotency_key(text);
 
 CREATE OR REPLACE FUNCTION pgarachne.save_idempotency_key(_key text, _scope text DEFAULT NULL)
 RETURNS boolean
-LANGUAGE SQL
+LANGUAGE plpgsql
 AS $fn$
+DECLARE
+   v_scope text := COALESCE(NULLIF(_scope, ''), current_user::text);
+   v_saved boolean;
+BEGIN
+   IF _key IS NULL THEN
+      RETURN FALSE;
+   END IF;
 
-   -- Keys are namespaced by _scope (PgArachne passes the authenticated role)
-   -- or, when no scope is given, by current_user. Hashing scope and key
-   -- together also avoids to_uuid()'s aliasing ('1', '01', '+1' and
-   -- '00000000-0000-0000-0000-000000000001' would otherwise collide).
-   WITH inserted AS (
-      INSERT INTO pgarachne.requests (idempotency_id)
-      SELECT md5(COALESCE(NULLIF(_scope, ''), current_user::text) || ':' || _key)::uuid
-      WHERE _key IS NOT NULL
-      ON CONFLICT (idempotency_id) DO NOTHING
-      RETURNING TRUE
-   )
-   SELECT EXISTS (SELECT FROM inserted);
+   -- The scope is caller-supplied, so it is only accepted when the caller
+   -- could act as that role anyway: its own name, or a role it is a member
+   -- of. PgArachne's service role passes the role it is about to SET ROLE
+   -- to, and that switch already requires membership. Without this check
+   -- any role could reserve (and so block) another role's keys.
+   IF v_scope <> current_user::text AND NOT EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_roles r
+      WHERE r.rolname = v_scope
+         AND pg_catalog.pg_has_role(current_user, r.oid, 'MEMBER')
+   ) THEN
+      -- 28000 (invalid_authorization_specification), not 42501, so the
+      -- gateway can tell it apart from a missing INSERT privilege.
+      RAISE EXCEPTION 'not allowed to use idempotency scope %', v_scope
+         USING ERRCODE = '28000';
+   END IF;
 
+   -- Keys are namespaced by scope. Hashing scope and key together also
+   -- avoids to_uuid()'s aliasing ('1', '01', '+1' and
+   -- '00000000-0000-0000-0000-000000000001' would otherwise collide). The
+   -- scope is length-prefixed: with a bare "scope:key" concatenation, role
+   -- "a" with key "b:c" and role "a:b" with key "c" hash identically.
+   INSERT INTO pgarachne.requests (idempotency_id)
+   VALUES (md5(length(v_scope)::text || ':' || v_scope || ':' || _key)::uuid)
+   ON CONFLICT (idempotency_id) DO NOTHING
+   RETURNING TRUE INTO v_saved;
+
+   RETURN COALESCE(v_saved, FALSE);
+END;
 $fn$;
 
-COMMENT ON FUNCTION pgarachne.save_idempotency_key(text, text) IS 'Atomically reserves an idempotency key for the current request, namespaced by _scope (the authenticated role; defaults to current_user). Returns TRUE on first use, FALSE on a duplicate (caller should reject as a replay). Cleanup is the operator''s responsibility — see pgarachne.cleanup_idempotency_keys().';
+COMMENT ON FUNCTION pgarachne.save_idempotency_key(text, text) IS 'Atomically reserves an idempotency key for the current request, namespaced by _scope (the authenticated role; defaults to current_user). _scope must be current_user or a role current_user is a member of (otherwise SQLSTATE 28000). Returns TRUE on first use, FALSE on a duplicate (caller should reject as a replay). Cleanup is the operator''s responsibility — see pgarachne.cleanup_idempotency_keys().';
 GRANT EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text) TO public;
 
 

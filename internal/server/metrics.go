@@ -3,6 +3,7 @@ package server
 import (
 	"regexp"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -96,23 +97,47 @@ func recordPasskeyEvent(event, result string) {
 }
 
 func recordJSONRPC(method, result string) {
-	if method == "" {
-		method = "unknown"
-	}
-	if !pgMethodMetricRe.MatchString(method) {
-		method = "other"
-	}
-	jsonrpcRequestsTotal.WithLabelValues(method, result).Inc()
+	jsonrpcRequestsTotal.WithLabelValues(methodMetricLabel(method), result).Inc()
 }
 
 var pgMethodMetricRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]*\.[A-Za-z_][A-Za-z0-9_$]*$`)
 
 func recordFile(method, result string) {
+	fileRequestsTotal.WithLabelValues(methodMetricLabel(method), result).Inc()
+}
+
+// maxMethodMetricLabels caps how many distinct method names may appear as a
+// label value. Prometheus keeps every series it has ever seen for the life of
+// the process, so without a cap any caller could exhaust memory simply by
+// sending requests for ever-new (well-formed) method names.
+const maxMethodMetricLabels = 500
+
+var (
+	methodLabelsMu sync.Mutex
+	methodLabels   = make(map[string]struct{})
+)
+
+// methodMetricLabel maps a method name to a bounded label value: "unknown"
+// for an empty name, "other" for anything that is not a plain schema.function
+// identifier or that would exceed maxMethodMetricLabels. Callers pass "" for
+// requests that never reached an existing function (rejected before
+// authentication, or the function does not exist), so unauthenticated
+// traffic cannot claim label slots at all.
+func methodMetricLabel(method string) string {
 	if method == "" {
-		method = "unknown"
+		return "unknown"
 	}
 	if !pgMethodMetricRe.MatchString(method) {
-		method = "other"
+		return "other"
 	}
-	fileRequestsTotal.WithLabelValues(method, result).Inc()
+	methodLabelsMu.Lock()
+	defer methodLabelsMu.Unlock()
+	if _, ok := methodLabels[method]; ok {
+		return method
+	}
+	if len(methodLabels) >= maxMethodMetricLabels {
+		return "other"
+	}
+	methodLabels[method] = struct{}{}
+	return method
 }

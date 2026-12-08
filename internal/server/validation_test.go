@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -420,5 +421,54 @@ func BenchmarkIsSafeFunctionName(b *testing.B) {
 				_ = isSafeFunctionName(tc.value)
 			}
 		})
+	}
+}
+
+// Large integers must survive the NOTIFY → SSE and tool-result → MCP paths
+// unchanged; decoding through interface{} would round them to float64.
+func TestJSONPassthroughKeepsIntegerPrecision(t *testing.T) {
+	const big = `{"id":9007199254740993}`
+
+	encoded, err := json.Marshal(map[string]interface{}{"data": parseNotifyPayload(big)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), "9007199254740993") {
+		t.Errorf("SSE payload lost precision: %s", encoded)
+	}
+
+	if got := mcpFormatResult(json.RawMessage(big)); !strings.Contains(got, "9007199254740993") {
+		t.Errorf("MCP tool result lost precision: %s", got)
+	}
+}
+
+func TestMethodMetricLabelIsBounded(t *testing.T) {
+	methodLabelsMu.Lock()
+	saved := methodLabels
+	methodLabels = make(map[string]struct{})
+	methodLabelsMu.Unlock()
+	t.Cleanup(func() {
+		methodLabelsMu.Lock()
+		methodLabels = saved
+		methodLabelsMu.Unlock()
+	})
+
+	if got := methodMetricLabel(""); got != "unknown" {
+		t.Errorf(`methodMetricLabel("") = %q, want "unknown"`, got)
+	}
+	if got := methodMetricLabel(`"weird name".fn`); got != "other" {
+		t.Errorf("quoted identifier label = %q, want \"other\"", got)
+	}
+	for i := 0; i < maxMethodMetricLabels; i++ {
+		name := fmt.Sprintf("api.fn_%d", i)
+		if got := methodMetricLabel(name); got != name {
+			t.Fatalf("label %d = %q, want %q", i, got, name)
+		}
+	}
+	if got := methodMetricLabel("api.one_too_many"); got != "other" {
+		t.Errorf("label past the cap = %q, want \"other\"", got)
+	}
+	if got := methodMetricLabel("api.fn_0"); got != "api.fn_0" {
+		t.Errorf("known label after the cap = %q, want it kept", got)
 	}
 }

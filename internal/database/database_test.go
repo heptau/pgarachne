@@ -357,3 +357,15 @@ func TestEvictIdleDirectPoolLockedNoCandidates(t *testing.T) {
 		}
 	})
 }
+
+// Field boundaries must be part of the key: shifting characters between the
+// username and the (quoted) database name must never yield the same pool.
+func TestDirectPoolKeyFieldBoundaries(t *testing.T) {
+	a := directPoolKey(`y"`, `a@"x`, "secret")
+	b := directPoolKey(`"x@y"`, "a", "secret")
+	c := directPoolKey("db", "user:pw", "")
+	d := directPoolKey("db", "user", "pw")
+	if a == b || c == d {
+		t.Error("keys for different (db, user, password) triples collided")
+	}
+}

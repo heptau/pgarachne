@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+
+	"github.com/lib/pq"
 )
 
 // Sentinel errors returned by setupRequestTx. The JSON-RPC and MCP handlers
@@ -28,7 +30,9 @@ var (
 //  2. Idempotency-key check (when idempotencyKey != "") — intentionally
 //     inside the transaction so the key is not persisted when the function
 //     call rolls back. Keys are namespaced per role (dbRole, or current_user
-//     for direct auth), so one caller cannot reserve another caller's key. For JWT/API-token auth this runs as the service user
+//     for direct auth), so one caller cannot reserve another caller's key; the
+//     SQL function only accepts a scope the connection may act as (28000
+//     otherwise, mapped to errSetRoleFailed). For JWT/API-token auth this runs as the service user
 //     (DB_USER) before SET LOCAL ROLE, so no extra grants are needed on the
 //     client role. For direct auth the check runs as the authenticated user;
 //     the operator must grant EXECUTE ON FUNCTION
@@ -53,6 +57,12 @@ func (s *Server) setupRequestTx(ctx context.Context, tx *sql.Tx, dbRole, idempot
 		if err := tx.QueryRowContext(ctx,
 			`SELECT pgarachne.save_idempotency_key($1, $2)`, idempotencyKey, dbRole,
 		).Scan(&saved); err != nil {
+			// 28000: the scope is not a role the connection may act as —
+			// the same failure SET ROLE below would report.
+			var pqErr *pq.Error
+			if errors.As(err, &pqErr) && pqErr.Code == "28000" {
+				return fmt.Errorf("%w: %v", errSetRoleFailed, err)
+			}
 			return fmt.Errorf("%w: %v", errIdempotencyCheckFailed, err)
 		}
 		if !saved {

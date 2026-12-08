@@ -527,7 +527,7 @@ func (s *Server) handleFunctionCall(c *gin.Context) {
 		return
 	}
 	if len(req.IdempotencyKey) > MaxIdempotencyKeyLength {
-		recordJSONRPC(functionName, "error")
+		recordJSONRPC("", "error")
 		c.JSON(http.StatusBadRequest, JSONRPCResponse{Error: &JSONRPCError{Message: "idempotencyKey is too long"}, ID: req.ID})
 		return
 	}
@@ -545,7 +545,7 @@ func (s *Server) handleFunctionCall(c *gin.Context) {
 	}
 
 	if !isSafeFunctionName(functionName) {
-		recordJSONRPC(functionName, "error")
+		recordJSONRPC("", "error")
 		c.JSON(http.StatusBadRequest, JSONRPCResponse{Error: &JSONRPCError{Message: "Invalid function name"}, ID: req.ID})
 		return
 	}
@@ -568,8 +568,9 @@ func (s *Server) handleFunctionCall(c *gin.Context) {
 		// Preserves the pre-refactor behavior of recording a JSON-RPC metric
 		// specifically for the "couldn't reach the database at all" case —
 		// the only authenticateForDatabase failure that returns 503.
+		// Not authenticated: never label the metric with the caller-chosen name.
 		if af.status == http.StatusServiceUnavailable {
-			recordJSONRPC(functionName, "error")
+			recordJSONRPC("", "error")
 		}
 		c.JSON(af.status, JSONRPCResponse{Error: &JSONRPCError{Message: af.message}, ID: req.ID})
 		return
@@ -626,10 +627,11 @@ func (s *Server) handleFunctionCall(c *gin.Context) {
 	resultJSON, err := scanJSONResult(tx.QueryRowContext(c.Request.Context(), query, paramsJSON))
 	if err != nil {
 		slog.Error("Function call failed", "function", functionName, "error", err)
-		recordJSONRPC(functionName, "error")
 		if isUndefinedFunctionError(err) {
+			recordJSONRPC("", "error")
 			c.JSON(http.StatusNotFound, JSONRPCResponse{Error: &JSONRPCError{Code: -32601, Message: "Function does not exist"}, ID: req.ID})
 		} else {
+			recordJSONRPC(functionName, "error")
 			c.JSON(http.StatusInternalServerError, JSONRPCResponse{Error: &JSONRPCError{Message: "Function call failed"}, ID: req.ID})
 		}
 		return

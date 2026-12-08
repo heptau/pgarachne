@@ -23,7 +23,68 @@ func pidFilePath() string {
 		return filepath.Join(cacheDir, "pgarachne", "pgarachne.pid")
 	}
 
-	return filepath.Join(os.TempDir(), "pgarachne.pid")
+	// Shared temp directories (/tmp) are writable by every user: a fixed
+	// name there could be pre-created or symlinked by someone else. Use a
+	// per-user subdirectory; readPID additionally rejects a file that is not
+	// a regular file owned by us.
+	return filepath.Join(os.TempDir(), fmt.Sprintf("pgarachne-%d", os.Getuid()), "pgarachne.pid")
+}
+
+// writePIDFile atomically replaces path with pid. The value is written to a
+// fresh temporary file (O_EXCL, mode 0600) and renamed over path, so an
+// existing symlink at path is replaced rather than followed — os.WriteFile
+// would follow it and truncate whatever file it points to.
+func writePIDFile(path string, pid int) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".pgarachne-*.pid")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	_, werr := tmp.WriteString(strconv.Itoa(pid))
+	cerr := tmp.Close()
+	if werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(tmpName, path)
+	}
+	if werr != nil {
+		_ = os.Remove(tmpName)
+	}
+	return werr
+}
+
+// readPID reads the PID stored at path. It refuses anything but a regular
+// file owned by the current user (checked without following symlinks), so a
+// PID file planted by another user cannot make -stop signal a process of
+// their choosing.
+func readPID(path string) (int, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return 0, err
+	}
+	if !fi.Mode().IsRegular() {
+		return 0, fmt.Errorf("PID file %s is not a regular file", path)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return 0, fmt.Errorf("PID file %s is not owned by the current user", path)
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // G304: operator-controlled path, checked above
+	if err != nil {
+		return 0, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		return 0, fmt.Errorf("invalid PID in file: %w", err)
+	}
+	if pid <= 0 {
+		return 0, fmt.Errorf("invalid PID in file: %d", pid)
+	}
+	return pid, nil
 }
 
 // Start launches the current executable in the background.
@@ -73,14 +134,7 @@ func Start() {
 	}
 
 	// Write PID file
-	if err := os.MkdirAll(filepath.Dir(pidFile), 0750); err != nil {
-		fmt.Printf("Process started (PID %d), but failed to create PID directory: %v\n", cmd.Process.Pid, err)
-		os.Exit(0)
-	}
-	// pidFile comes from pidFilePath(), which is either the operator's own
-	// PID_FILE env var or an OS-provided cache/temp directory — not
-	// attacker-controlled input.
-	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0600); err != nil { //nolint:gosec // G703: operator-controlled path
+	if err := writePIDFile(pidFile, cmd.Process.Pid); err != nil {
 		fmt.Printf("Process started (PID %d), but failed to write PID file: %v\n", cmd.Process.Pid, err)
 		// We don't exit here, the process is running.
 	} else {
@@ -96,19 +150,13 @@ func Stop() {
 	// pidFile comes from pidFilePath(), which is either the operator's own
 	// PID_FILE env var or an OS-provided cache/temp directory — not
 	// attacker-controlled input.
-	pidData, err := os.ReadFile(pidFile) //nolint:gosec // G304: operator-controlled path
+	pid, err := readPID(pidFile)
 	if err != nil {
 		if os.IsNotExist(err) {
 			fmt.Println("PgArachne is not running (PID file not found).")
 			os.Exit(1)
 		}
 		fmt.Printf("Failed to read PID file: %v\n", err)
-		os.Exit(1)
-	}
-
-	pid, err := strconv.Atoi(string(pidData))
-	if err != nil {
-		fmt.Printf("Invalid PID in file: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -147,11 +195,7 @@ func Stop() {
 }
 
 func isRunning() bool {
-	pidData, err := os.ReadFile(pidFilePath())
-	if err != nil {
-		return false
-	}
-	pid, err := strconv.Atoi(string(pidData))
+	pid, err := readPID(pidFilePath())
 	if err != nil {
 		return false
 	}

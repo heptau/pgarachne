@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -299,13 +300,24 @@ func evictIdleDirectPoolLocked() bool {
 	return true
 }
 
-// directPoolKey builds the map key for a direct-auth pool.
-// HMAC-SHA256(password) ensures a changed password creates a new pool entry
-// without storing anything password-derived that could be attacked offline.
+// directPoolKey builds the map key for a direct-auth pool: an HMAC-SHA256 over
+// the database name, username and password, so a changed password creates a
+// new pool entry without storing anything password-derived that could be
+// attacked offline.
+//
+// Every field is length-prefixed before hashing. A plain concatenation such as
+// username + "@" + dbName is ambiguous — user `a@"x` on database `y"` and user
+// `a` on database `"x@y"`-style quoted names can produce the same string — and
+// a colliding key would hand one caller another caller's authenticated pool.
 func directPoolKey(dbName, username, password string) string {
 	mac := hmac.New(sha256.New, poolKeyMACKey)
-	mac.Write([]byte(password))
-	return username + "@" + dbName + ":" + hex.EncodeToString(mac.Sum(nil))
+	for _, field := range []string{dbName, username, password} {
+		var n [8]byte
+		binary.BigEndian.PutUint64(n[:], uint64(len(field)))
+		mac.Write(n[:])
+		mac.Write([]byte(field))
+	}
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // CloseAll closes every cached connection pool. Intended for graceful

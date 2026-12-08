@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,7 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/heptau/pgarachne/internal/config"
 	"github.com/heptau/pgarachne/internal/database"
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 )
 
@@ -1693,5 +1694,39 @@ func TestSSEHubShutdownIsIdempotent(t *testing.T) {
 	}
 	if err := env.server.sseHub.Shutdown(ctx); err != nil {
 		t.Fatalf("second Shutdown returned error: %v", err)
+	}
+}
+
+// TestSaveIdempotencyKeyRejectsForeignScope verifies that a role cannot
+// reserve idempotency keys in the namespace of a role it may not act as,
+// while the service role keeps working for roles it can SET ROLE to.
+func TestSaveIdempotencyKeyRejectsForeignScope(t *testing.T) {
+	env := requireTestEnv(t)
+	defer env.close()
+
+	userDB, err := database.GetUserConnection(env.cfg, env.dbName, env.testUser, env.testPass)
+	if err != nil {
+		t.Fatalf("connect as %s: %v", env.testUser, err)
+	}
+	var saved bool
+	err = userDB.QueryRow(`SELECT pgarachne.save_idempotency_key($1, $2)`,
+		"scope-test-"+strconv.FormatInt(time.Now().UnixNano(), 10), env.tokenUser).Scan(&saved)
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) || pqErr.Code != "28000" {
+		t.Fatalf("foreign scope: err = %v, want SQLSTATE 28000", err)
+	}
+
+	sysDB, err := database.GetConnection(env.cfg, env.dbName)
+	if err != nil {
+		t.Fatalf("service connection: %v", err)
+	}
+	key := "scope-ok-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	for i, want := range []bool{true, false} {
+		if err := sysDB.QueryRow(`SELECT pgarachne.save_idempotency_key($1, $2)`, key, env.testUser).Scan(&saved); err != nil {
+			t.Fatalf("member scope call %d: %v", i, err)
+		}
+		if saved != want {
+			t.Errorf("member scope call %d: saved = %v, want %v", i, saved, want)
+		}
 	}
 }

@@ -42,7 +42,7 @@ PgArachne is a Go-based HTTP gateway that exposes PostgreSQL functions as JSON-R
 - `pgarachne.add_api_token` / `pgarachne.verify_api_token` — mint and verify tokens.
 - `pgarachne.capabilities(jsonb)` — introspects `pg_proc` to list callable functions; used by both JSON-RPC and MCP `tools/list`.
 - `pgarachne.generate_openapi_spec(server_url_base, db_name)` — builds an **OpenAPI 3.1** document for the current database, filtered to the methods the calling role may execute. Pulls the method list from `pgarachne.capabilities()` so the spec stays in sync. `paths` contains the real `/jsonrpc` operation (with its per-method metadata still also carried in the `x-pgarachne-methods` extension, for tooling that understands it) plus one virtual, documentation-only `/rpc/{method}` path per exposed method, for tooling that expects one path per operation (Swagger UI, Postman, codegen). The function is deliberately `SECURITY INVOKER` (not `DEFINER`) so that its internal call to `capabilities()` — which filters via `has_function_privilege(current_user, ...)` — sees the caller's actual role. `GRANT EXECUTE ... TO public` is set.
-- `pgarachne.requests` + `pgarachne.save_idempotency_key(key text, scope text)` — idempotency key deduplication (shared by JSON-RPC and MCP). Keys are namespaced per role (`scope` = authenticated role from Go, or `current_user` for direct auth) so one caller cannot reserve another's key; the old unscoped `save_idempotency_key(text)` is dropped by `schema.sql`.
+- `pgarachne.requests` + `pgarachne.save_idempotency_key(key text, scope text)` — idempotency key deduplication (shared by JSON-RPC and MCP). Keys are namespaced per role (`scope` = authenticated role from Go, or `current_user` for direct auth) so one caller cannot reserve another's key; the hash input is `length(scope):scope:key` (length-prefixed so scope/key boundaries cannot be shifted). `scope` must be `current_user` or a role `current_user` is a member of, else SQLSTATE `28000` (mapped to `errSetRoleFailed` in `txsetup.go`); the old unscoped `save_idempotency_key(text)` is dropped by `schema.sql`.
 - `pgarachne.capabilities()` only lists functions whose single argument is `jsonb` (the gateway calls `fn($1::jsonb)`); a malformed `--- PARAMS ---` JSON in a function comment falls back to the default schema instead of failing.
 - No schema allowlist: access is governed by PostgreSQL privileges alone. `capabilities()` lists every non-procedure function with a single `jsonb` argument on which the caller has `EXECUTE` **and** `USAGE` on its schema, hiding (not blocking) `pg_*`/`information_schema`/`pgarachne` (except `capabilities`) and extension-owned functions. `pgarachne.allowed_schemas()` was removed (it only filtered the listing; the gateway never enforced it) — don't reintroduce a listing-only filter. Because PostgreSQL grants `EXECUTE` on new functions and `USAGE` on schema `public` to `PUBLIC`, docs recommend `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` and a dedicated API schema.
 
@@ -70,7 +70,7 @@ Optional PostgREST-like CRUD helpers: `api.universal_read`, `api.universal_creat
 parameter and dispatches to any `schema.table` the role has privileges on.
 `universal_read` validates each comma-separated `select` item as `*` or a plain
 column name and re-emits it with `quote_ident`; `order` is validated against a
-column-list/ASC/DESC whitelist. In `filters`, a JSON `null` means `IS NULL`. `universal_update`/`universal_delete` refuse an
+column-list/ASC/DESC whitelist; `limit` must be 1..`app.universal_read_max_rows` (default 1000), `offset` ≥ 0. In `filters`, a JSON `null` means `IS NULL`. `universal_update`/`universal_delete` refuse an
 empty `filters` object unless `"all": true` is passed. Treat these as convenience helpers; review the SQL before exposing
 them on a public endpoint.
 
@@ -107,7 +107,7 @@ Common optional:
 - `TRUSTED_PROXIES` (recommended when running behind reverse proxy; affects client IP handling)
 - `METRICS_ENABLED` (default `true`)
 - `METRICS_LISTEN_ADDR` (default `127.0.0.1:9090`, dedicated local-only metrics listener)
-- `PID_FILE` (optional daemon PID file path for `-start` / `-stop`; default to user cache dir, fallback temp dir)
+- `PID_FILE` (optional daemon PID file path for `-start` / `-stop`; default to user cache dir, fallback `$TMPDIR/pgarachne-<uid>/`; written via temp file + rename, and `-stop` only trusts a regular file owned by the current user)
 - SSE settings: `SSE_MAX_CHANNELS`, `SSE_MAX_CLIENTS`, `SSE_CLIENT_BUFFER`, `SSE_SEND_TIMEOUT`, `SSE_HEARTBEAT`, `SSE_IDLE_TIMEOUT`
 
 ## HTTP Endpoints
@@ -195,8 +195,8 @@ All endpoints follow `/{prefix}/{database}/{protocol}` (e.g. `/db/mydb/jsonrpc`,
 - `internal/server/passkey.go` — passkey (WebAuthn) endpoints and the `passkeyUser` adapter
 - `internal/server/file.go` — `/file` endpoint: row validation, single-file/ZIP response
 - `internal/server/sse.go` — SSE hub, per-database `pq.Listener`, client broadcast, metrics, `Shutdown(ctx)` for graceful termination. Locking rule: `dbListener.mu` (maps) is never held across a LISTEN/UNLISTEN round-trip (`subMu` serialises those), and `run()` / the pq event callback never call into the listener — `dropClient` only closes `client.done`, the handler goroutine unregisters. Breaking this deadlocks pq's connection loop.
-- `internal/database/database.go` — connection pool per database, `CloseAll()` for graceful shutdown. Pools are opened and pinged *outside* the global mutexes, so a slow server or a wrong-password attempt never stalls other requests.
-- `internal/server/metrics.go` — Prometheus collectors + HTTP/method-level middleware
+- `internal/database/database.go` — connection pool per database, `CloseAll()` for graceful shutdown. Direct (Basic) pools are keyed by an HMAC over length-prefixed db/user/password — never a plain string concatenation. Pools are opened and pinged *outside* the global mutexes, so a slow server or a wrong-password attempt never stalls other requests.
+- `internal/server/metrics.go` — Prometheus collectors + HTTP/method-level middleware. The `method` label goes through `methodMetricLabel` (max 500 distinct names, rest `other`); pass `""` for requests rejected before auth or for undefined functions so callers can't mint label series
 - `internal/server/types.go` — JSON-RPC envelope types (`JSONRPCRequest`, `JSONRPCResponse`, `LoginRequest`)
 - `internal/server/mcp_test.go` — MCP unit + integration tests (protocol-level tests run without DB; integration tests require `PGARACHNE_TEST_DB=1`)
 - `internal/server/integration_test.go` — JSON-RPC + SSE integration tests

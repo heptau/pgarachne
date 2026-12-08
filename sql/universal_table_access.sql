@@ -48,6 +48,7 @@ DECLARE
 	_cols_ok boolean;
 	_limit  int;
 	_offset int;
+	_max_rows int;
 	_order  text;
 	_filters jsonb;
 	_where  text := 'TRUE';
@@ -68,6 +69,18 @@ BEGIN
 	_cols   := COALESCE(_params->>'select', '*');
 	_limit  := COALESCE((_params->>'limit')::int, 10);
 	_offset := COALESCE((_params->>'offset')::int, 0);
+
+	-- Bound the result size: without a cap one call can make the server
+	-- build an arbitrarily large JSON document in memory. The maximum can be
+	-- raised per database or role with
+	--   ALTER DATABASE … SET app.universal_read_max_rows = '5000';
+	_max_rows := COALESCE(NULLIF(current_setting('app.universal_read_max_rows', true), '')::int, 1000);
+	IF _limit < 1 OR _limit > _max_rows THEN
+		RAISE EXCEPTION 'Invalid "limit": % (must be between 1 and %)', _limit, _max_rows;
+	END IF;
+	IF _offset < 0 THEN
+		RAISE EXCEPTION 'Invalid "offset": % (must be >= 0)', _offset;
+	END IF;
 	_order  := _params->>'order';
 	_filters := COALESCE(_params->'filters', '{}'::jsonb);
 
@@ -132,7 +145,7 @@ COMMENT ON FUNCTION api.universal_read(jsonb) IS 'Generic Read function.
   "schema": "api (default)",
   "table": "users (required)",
   "select": "* (default)",
-  "limit": 10,
+  "limit": "10 (default), 1..1000 (app.universal_read_max_rows)",
   "offset": 0,
   "order": "id DESC",
   "filters": { "id": 1 }

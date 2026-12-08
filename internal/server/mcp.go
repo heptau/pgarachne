@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -582,12 +583,12 @@ func (s *Server) handleMCPToolsCall(c *gin.Context, req mcpRequest, db *sql.DB, 
 		return
 	}
 	if !isSafeFunctionName(functionName) {
-		recordJSONRPC(functionName, "error")
+		recordJSONRPC("", "error")
 		c.JSON(http.StatusOK, newMCPError(req.ID, mcpErrParams, "Invalid tool name"))
 		return
 	}
 	if params.Meta != nil && len(params.Meta.IdempotencyKey) > MaxIdempotencyKeyLength {
-		recordJSONRPC(functionName, "error")
+		recordJSONRPC("", "error")
 		c.JSON(http.StatusOK, newMCPError(req.ID, mcpErrParams, "idempotencyKey is too long"))
 		return
 	}
@@ -652,7 +653,11 @@ func (s *Server) handleMCPToolsCall(c *gin.Context, req mcpRequest, db *sql.DB, 
 	resultJSON, err := scanJSONResult(tx.QueryRowContext(c.Request.Context(), query, []byte(argsJSON)))
 	if err != nil {
 		slog.Error("MCP tools/call: function execution failed", "function", functionName, "error", err)
-		recordJSONRPC(functionName, "error")
+		if isUndefinedFunctionError(err) {
+			recordJSONRPC("", "error")
+		} else {
+			recordJSONRPC(functionName, "error")
+		}
 
 		// Return a tool-level error, not a JSON-RPC protocol error.
 		// Per MCP spec, SQL failures are tool failures, not transport failures.
@@ -845,16 +850,17 @@ func mcpWrapResultWithCache(result interface{}, cacheable bool, ttlMs int64, cac
 // mcpFormatResult pretty-prints a JSON value for inclusion in an MCP text
 // content block. Falls back to the raw bytes when the value cannot be
 // re-marshalled.
+//
+// json.Indent reformats the bytes in place instead of decoding into
+// interface{}: decoding would turn every number into a float64 and silently
+// corrupt integers above 2^53 (bigint ids, counters) and high-precision
+// numerics.
 func mcpFormatResult(raw json.RawMessage) string {
-	var v interface{}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, raw, "", "  "); err != nil {
 		return string(raw)
 	}
-	pretty, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return string(raw)
-	}
-	return string(pretty)
+	return buf.String()
 }
 
 // sqlErrorText returns the text shown to MCP clients for a failed tool call.

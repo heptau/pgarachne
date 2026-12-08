@@ -679,16 +679,17 @@ func normalizeChannelName(name string) (string, error) {
 	return "", fmt.Errorf("invalid channel name: %s", name)
 }
 
+// parseNotifyPayload forwards a JSON-object payload as embedded JSON and
+// anything else as a string. The object is passed through as raw bytes
+// (json.RawMessage) rather than decoded into interface{}, which would turn
+// every number into a float64 and corrupt integers above 2^53 (bigint ids).
 func parseNotifyPayload(payload string) interface{} {
 	trimmed := strings.TrimSpace(payload)
 	if strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
-		var obj interface{}
-		if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
-			slog.Warn("SSE NOTIFY payload looks like JSON but failed to parse; forwarding as string",
-				"error", err)
-		} else {
-			return obj
+		if json.Valid([]byte(trimmed)) {
+			return json.RawMessage(trimmed)
 		}
+		slog.Warn("SSE NOTIFY payload looks like JSON but failed to parse; forwarding as string")
 	}
 	return payload
 }

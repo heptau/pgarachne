@@ -357,8 +357,11 @@
 		}
 
 		/* ---- JSON highlight ---- */
+		// The payload is inserted with innerHTML, and its claims echo request
+		// input (db_name may be a quoted identifier containing "<"), so the
+		// text is HTML-escaped before the highlighting <span>s are added.
 		function syntaxHighlight(json) {
-			return json.replace(
+			return json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(
 				/("(\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
 				function (match) {
 					var cls = 'json-number';

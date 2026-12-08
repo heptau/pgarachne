@@ -192,7 +192,7 @@ func (s *Server) handleFile(c *gin.Context) {
 		return
 	}
 	if len(req.IdempotencyKey) > MaxIdempotencyKeyLength {
-		recordFile(functionName, "error")
+		recordFile("", "error")
 		jsonError(c, http.StatusBadRequest, 0, "idempotencyKey is too long")
 		return
 	}
@@ -201,7 +201,7 @@ func (s *Server) handleFile(c *gin.Context) {
 	if req.Options.CompressionLevel != nil {
 		level = *req.Options.CompressionLevel
 		if level < 0 || level > 9 {
-			recordFile(functionName, "error")
+			recordFile("", "error")
 			jsonError(c, http.StatusBadRequest, 0, "options.compression_level must be 0-9")
 			return
 		}
@@ -316,13 +316,15 @@ func (s *Server) handleFile(c *gin.Context) {
 
 func (s *Server) fileQueryError(c *gin.Context, functionName string, err error) {
 	slog.Error("File function call failed", "function", functionName, "error", err)
-	recordFile(functionName, "error")
 	switch {
 	case isUndefinedFunctionError(err):
+		recordFile("", "error")
 		jsonError(c, http.StatusNotFound, -32601, "Function does not exist")
 	case isPermissionDeniedError(err):
+		recordFile(functionName, "error")
 		jsonError(c, http.StatusForbidden, -32001, "Permission denied")
 	default:
+		recordFile(functionName, "error")
 		jsonError(c, http.StatusInternalServerError, 0, "Function call failed")
 	}
 }

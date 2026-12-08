@@ -62,3 +62,41 @@ func TestIsRunning(t *testing.T) {
 		t.Error("isRunning() = true for a nonexistent PID; want false")
 	}
 }
+
+func TestWritePIDFileReplacesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "victim")
+	if err := os.WriteFile(victim, []byte("keep me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(dir, "pgarachne.pid")
+	if err := os.Symlink(victim, pidFile); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writePIDFile(pidFile, 4242); err != nil {
+		t.Fatalf("writePIDFile: %v", err)
+	}
+	if got, _ := os.ReadFile(victim); string(got) != "keep me" {
+		t.Errorf("symlink target was overwritten: %q", got)
+	}
+	pid, err := readPID(pidFile)
+	if err != nil || pid != 4242 {
+		t.Errorf("readPID = %d, %v; want 4242, nil", pid, err)
+	}
+}
+
+func TestReadPIDRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "pgarachne.pid")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPID(link); err == nil {
+		t.Error("readPID followed a symlink; want an error")
+	}
+}
