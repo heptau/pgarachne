@@ -79,3 +79,7 @@
   translation: "Despliegue y HTTPS"
 - id: link_metrics
   translation: "Métricas"
+- id: rss_label
+  translation: "Canal RSS"
+- id: rss_description
+  translation: "Novedades de las versiones de PgArachne. Suscríbase copiando la dirección de esta página en su lector de feeds."

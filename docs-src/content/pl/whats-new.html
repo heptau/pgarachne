@@ -1,6 +1,7 @@
 ---
 title: "Nowości"
 description: "Nowości - PgArachne"
+outputs: ["html", "newsfeed"]
 menu:
   main:
     name: "Nowości"
@@ -10,6 +11,21 @@ menu:
 <section id="whats-new" class="section-light">
 	<h2>Nowości</h2>
 	<p>Bardziej szczegółowe informacje o zmianach w każdej wersji znajdziesz w <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
+
+	<p class="whats-new-subtitle">v3.1.0</p>
+	<ul>
+		<li>🔑 <strong>Logowanie przez passkey (WebAuthn / FIDO2)</strong>: nowe opcjonalne endpointy pod <code>/{prefix}/{database}/passkey/</code> pozwalają logować się passkey i zwracają ten sam JWT co <code>/token</code>. Rejestracja przyjmuje wyłącznie dane logowania HTTP Basic, więc skradziona sesja nie może utworzyć trwałego dostępu. Włącza się przez <code>WEBAUTHN_RP_ID</code> (wymaga <code>JWT_SECRET</code> i nowego modułu <code>sql/passkeys.sql</code>). Zobacz nową stronę Passkeys.</li>
+		<li>🛡️ <strong>Wzmocnienie bezpieczeństwa (code review)</strong>: etykieta Prometheusa <code>method</code> nie może już posłużyć do wyczerpania pamięci przez wciąż nowe nazwy metod, klucze cache pul Basic auth i klucze idempotentności nie mogą już kolidować między użytkownikami, <code>save_idempotency_key</code> nie może już rezerwować kluczy w przestrzeni nazw innej roli, plik PID jest zapisywany bezpiecznie, a narzędzie JWT Getter escapuje zdekodowany payload. Zastosuj ponownie <code>sql/schema.sql</code> (oraz <code>sql/passkeys.sql</code>, jeśli używasz passkeys).</li>
+		<li>🐛 <strong>Poprawki</strong>: wyniki MCP i payloady SSE <code>NOTIFY</code> nie psują już liczb całkowitych powyżej 2<sup>53</sup>, a <code>api.universal_read</code> ogranicza <code>limit</code> do 1000 (konfigurowalne).</li>
+		<li>📚 <strong>Dokumentacja</strong>: strony Bezpieczeństwo, Konfiguracja i Metryki zaktualizowane we wszystkich językach; do strony głównej dodano znaczniki schema.org.</li>
+	</ul>
+
+	<p class="whats-new-subtitle">v3.0.1</p>
+	<ul>
+		<li>🐛 <strong>Poprawki SSE</strong>: strumienie nie są już przerywane po 60 sekundach, a łagodne zamknięcie serwera z podłączonym klientem SSE nie przekracza już limitu czasu i nie kończy się błędem.</li>
+		<li>🐛 <strong>Inne poprawki</strong>: MCP <code>resources/list</code> nie ukrywa już schematów, których nazwa jedynie zaczyna się od <code>pg</code>; JSON <code>null</code> w filtrach <code>universal_*</code> oznacza teraz <code>IS NULL</code>; preflight CORS zezwala na nagłówki MCP, więc klienci MCP w przeglądarce działają; <code>/sse</code> zwraca 503 zamiast 429, gdy <code>LISTEN</code> się nie powiedzie; <code>-start=true</code> działa. Zastosuj ponownie <code>sql/mcp_functions.sql</code>.</li>
+		<li>🎨 <strong>Dokumentacja</strong>: logo wektorowe na stronie głównej i jako favicon SVG.</li>
+	</ul>
 
 	<p class="whats-new-subtitle">v3.0.0</p>
 	<ul>

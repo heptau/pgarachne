@@ -755,7 +755,7 @@ HTTP Server
 
 `API_PREFIX` | ○ | First URL path segment for all database endpoints (`/jsonrpc`, `/file`, `/sse`, `/mcp`). Default: `db`, giving routes like `/db/:database/jsonrpc`. Only letters, digits, hyphens and underscores are allowed.
 
-`PID_FILE` | ○ | Path to daemon PID file used by `-start`/`-stop`. Default: OS user cache dir (fallback: temp dir).
+`PID_FILE` | ○ | Path to daemon PID file used by `-start`/`-stop`. Default: OS user cache dir (fallback: `pgarachne-<uid>` in the temp dir). The file is written atomically, and `-stop` only accepts a regular file owned by the current user.
 
 `ALLOWED_ORIGINS` | ○ | CORS settings. Comma-separated list of allowed origins (e.g. `https://myapp.com`).
 Default: unset — cross-origin browser requests are disabled. Set `*` explicitly to allow any origin.
@@ -1728,7 +1728,7 @@ PgArachne exports Prometheus metrics on a dedicated metrics listener (default `1
 
 - `pgarachne_auth_requests_total`, `pgarachne_login_attempts_total`
 
-- `pgarachne_jsonrpc_requests_total`
+- `pgarachne_jsonrpc_requests_total` — JSON-RPC and MCP tool calls by method and result. The `method` label (also on `pgarachne_file_requests_total`) holds at most 500 distinct function names; requests rejected before authentication and calls to non-existent functions are counted as `unknown`, names beyond the limit as `other`.
 
 - `pgarachne_file_requests_total` — `/file` calls by method and result (`success`, `empty`, `error`, `duplicate`)
 
@@ -1858,8 +1858,7 @@ connection runs as the actual user.
 - Connection pools are kept per user for efficiency, with a maximum lifetime of 5 minutes. After a
 password change, old connections expire within that window.
 
-- For idempotency keys to work with direct credentials, grant the user
-`EXECUTE ON FUNCTION pgarachne.save_idempotency_key(text, text)`.
+- For idempotency keys to work with direct credentials, grant the user `INSERT ON pgarachne.requests` (everyone may execute `pgarachne.save_idempotency_key`). Keys are scoped per role: a user can only reserve keys for itself or for roles it is a member of, and cannot read other roles' keys.
 
 ### Proxy Privileges: Required for Methods 1–3 Only
 
@@ -2112,6 +2111,24 @@ URL: https://www.pgarachne.com/en/whats-new/
 ## What's New
 
 More detailed information about changes in each version can be found in [GitHub Releases](https://github.com/heptau/pgarachne/releases).
+
+v3.1.0
+
+- 🔑 Passkey (WebAuthn / FIDO2) login: new optional endpoints under `/{prefix}/{database}/passkey/` let users sign in with a passkey and receive the same JWT as `/token`. Enrolment accepts HTTP Basic credentials only, so a stolen session cannot create permanent access. Enable with `WEBAUTHN_RP_ID` (requires `JWT_SECRET` and the new `sql/passkeys.sql` module). See the new Passkeys page.
+
+- 🛡️ Security hardening (code review): the Prometheus `method` label can no longer be used to exhaust memory with ever-new method names, Basic-auth pool cache keys and idempotency keys can no longer collide between users, a callable `save_idempotency_key` can no longer reserve keys in another role's namespace, the PID file is written safely, and the JWT Getter tool escapes the decoded payload. Re-apply `sql/schema.sql` (and `sql/passkeys.sql` if you use passkeys).
+
+- 🐛 Fixes: MCP results and SSE `NOTIFY` payloads no longer corrupt integers above 253, and `api.universal_read` now caps `limit` at 1000 (configurable).
+
+- 📚 Docs: Security, Configuration and Metrics pages updated in all languages; schema.org markup added to the home page.
+
+v3.0.1
+
+- 🐛 SSE fixes: streams are no longer cut off after 60 seconds, and graceful shutdown with a connected SSE client no longer hits the drain deadline and exits with an error.
+
+- 🐛 Other fixes: MCP `resources/list` no longer hides schemas whose name merely starts with `pg`; JSON `null` in `universal_*` filters now means `IS NULL`; CORS preflight allows the MCP request headers, so browser-based MCP clients work; `/sse` answers 503 instead of 429 when a `LISTEN` fails; `-start=true` works. Re-apply `sql/mcp_functions.sql`.
+
+- 🎨 Docs: vector logo used on the home page and as an SVG favicon.
 
 v3.0.0
 

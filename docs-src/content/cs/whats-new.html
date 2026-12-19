@@ -1,6 +1,7 @@
 ---
 title: "Novinky"
 description: "Novinky - PgArachne"
+outputs: ["html", "newsfeed"]
 menu:
   main:
     name: "Novinky"
@@ -10,6 +11,21 @@ menu:
 <section id="whats-new" class="section-light">
 	<h2>Novinky</h2>
 	<p>Podrobnější informace o změnách v jednotlivých verzích naleznete přímo v <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
+
+	<p class="whats-new-subtitle">v3.1.0</p>
+	<ul>
+		<li>🔑 <strong>Přihlášení přes passkey (WebAuthn / FIDO2)</strong>: nové volitelné endpointy pod <code>/{prefix}/{database}/passkey/</code> umožňují přihlášení passkey a vrací stejné JWT jako <code>/token</code>. Registrace přijímá pouze HTTP Basic přihlašovací údaje, takže ukradená session nemůže vytvořit trvalý přístup. Zapíná se pomocí <code>WEBAUTHN_RP_ID</code> (vyžaduje <code>JWT_SECRET</code> a nový modul <code>sql/passkeys.sql</code>). Viz nová stránka Passkeys.</li>
+		<li>🛡️ <strong>Posílení zabezpečení (code review)</strong>: label <code>method</code> v Prometheu už nelze zneužít k vyčerpání paměti stále novými názvy metod, klíče cache poolů pro Basic auth a idempotenční klíče už nemohou kolidovat mezi uživateli, volatelná <code>save_idempotency_key</code> už nemůže rezervovat klíče v jmenném prostoru jiné role, PID soubor se zapisuje bezpečně a nástroj JWT Getter escapuje dekódovaný payload. Znovu aplikujte <code>sql/schema.sql</code> (a <code>sql/passkeys.sql</code>, pokud passkeys používáte).</li>
+		<li>🐛 <strong>Opravy</strong>: výsledky MCP a SSE <code>NOTIFY</code> payloady už nekazí celá čísla nad 2<sup>53</sup> a <code>api.universal_read</code> omezuje <code>limit</code> na 1000 (nastavitelné).</li>
+		<li>📚 <strong>Dokumentace</strong>: stránky Zabezpečení, Konfigurace a Metriky aktualizovány ve všech jazycích; na úvodní stránku přibylo značkování schema.org.</li>
+	</ul>
+
+	<p class="whats-new-subtitle">v3.0.1</p>
+	<ul>
+		<li>🐛 <strong>Opravy SSE</strong>: streamy se už nepřerušují po 60 sekundách a řádné ukončení serveru s připojeným SSE klientem už nenarazí na limit a neskončí chybou.</li>
+		<li>🐛 <strong>Další opravy</strong>: MCP <code>resources/list</code> už neskrývá schémata, jejichž název jen začíná na <code>pg</code>; JSON <code>null</code> ve filtrech <code>universal_*</code> nyní znamená <code>IS NULL</code>; CORS preflight povoluje hlavičky MCP, takže fungují MCP klienti v prohlížeči; <code>/sse</code> vrací 503 místo 429, když selže <code>LISTEN</code>; funguje <code>-start=true</code>. Znovu aplikujte <code>sql/mcp_functions.sql</code>.</li>
+		<li>🎨 <strong>Dokumentace</strong>: vektorové logo na úvodní stránce a jako SVG favicon.</li>
+	</ul>
 
 	<p class="whats-new-subtitle">v3.0.0</p>
 	<ul>

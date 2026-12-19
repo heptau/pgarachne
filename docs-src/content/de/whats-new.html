@@ -1,6 +1,7 @@
 ---
 title: "Neuigkeiten"
 description: "Neuigkeiten - PgArachne"
+outputs: ["html", "newsfeed"]
 menu:
   main:
     name: "Neuigkeiten"
@@ -10,6 +11,21 @@ menu:
 <section id="whats-new" class="section-light">
 	        <h2>Neuigkeiten</h2>
         <p>Detailliertere Informationen zu den Änderungen in den einzelnen Versionen finden Sie direkt in <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
+
+	<p class="whats-new-subtitle">v3.1.0</p>
+	<ul>
+		<li>🔑 <strong>Passkey-Login (WebAuthn / FIDO2)</strong>: neue optionale Endpunkte unter <code>/{prefix}/{database}/passkey/</code> ermöglichen die Anmeldung per Passkey und liefern dasselbe JWT wie <code>/token</code>. Die Registrierung akzeptiert nur HTTP-Basic-Zugangsdaten, sodass eine gestohlene Sitzung keinen dauerhaften Zugang erzeugen kann. Aktivierung über <code>WEBAUTHN_RP_ID</code> (erfordert <code>JWT_SECRET</code> und das neue Modul <code>sql/passkeys.sql</code>). Siehe die neue Seite Passkeys.</li>
+		<li>🛡️ <strong>Sicherheits-Härtung (Code-Review)</strong>: das Prometheus-Label <code>method</code> lässt sich nicht mehr mit immer neuen Methodennamen zur Speichererschöpfung missbrauchen, Cache-Schlüssel der Basic-Auth-Pools und Idempotenzschlüssel können zwischen Benutzern nicht mehr kollidieren, ein aufrufbares <code>save_idempotency_key</code> kann keine Schlüssel im Namensraum einer anderen Rolle mehr reservieren, die PID-Datei wird sicher geschrieben und das JWT-Getter-Tool maskiert den dekodierten Payload. Wenden Sie <code>sql/schema.sql</code> erneut an (und <code>sql/passkeys.sql</code>, falls Sie Passkeys nutzen).</li>
+		<li>🐛 <strong>Korrekturen</strong>: MCP-Ergebnisse und SSE-<code>NOTIFY</code>-Payloads verfälschen keine ganzen Zahlen über 2<sup>53</sup> mehr, und <code>api.universal_read</code> begrenzt <code>limit</code> auf 1000 (konfigurierbar).</li>
+		<li>📚 <strong>Doku</strong>: Seiten Sicherheit, Konfiguration und Metriken in allen Sprachen aktualisiert; schema.org-Markup auf der Startseite ergänzt.</li>
+	</ul>
+
+	<p class="whats-new-subtitle">v3.0.1</p>
+	<ul>
+		<li>🐛 <strong>SSE-Korrekturen</strong>: Streams werden nicht mehr nach 60 Sekunden getrennt, und das geordnete Herunterfahren mit verbundenem SSE-Client läuft nicht mehr in die Frist und endet nicht mehr mit einem Fehler.</li>
+		<li>🐛 <strong>Weitere Korrekturen</strong>: MCP <code>resources/list</code> blendet keine Schemas mehr aus, deren Name nur mit <code>pg</code> beginnt; JSON-<code>null</code> in <code>universal_*</code>-Filtern bedeutet jetzt <code>IS NULL</code>; der CORS-Preflight erlaubt die MCP-Header, sodass browserbasierte MCP-Clients funktionieren; <code>/sse</code> antwortet mit 503 statt 429, wenn <code>LISTEN</code> fehlschlägt; <code>-start=true</code> funktioniert. Wenden Sie <code>sql/mcp_functions.sql</code> erneut an.</li>
+		<li>🎨 <strong>Doku</strong>: Vektorlogo auf der Startseite und als SVG-Favicon.</li>
+	</ul>
 
 	<p class="whats-new-subtitle">v3.0.0</p>
 	<ul>

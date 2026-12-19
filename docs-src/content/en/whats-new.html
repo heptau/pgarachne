@@ -1,6 +1,7 @@
 ---
 title: "What's New"
 description: "What's New - PgArachne"
+outputs: ["html", "newsfeed"]
 menu:
   main:
     name: "What's New"
@@ -10,6 +11,21 @@ menu:
 <section id="whats-new" class="section-light">
 	<h2>What's New</h2>
 	<p>More detailed information about changes in each version can be found in <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
+
+	<p class="whats-new-subtitle">v3.1.0</p>
+	<ul>
+		<li>🔑 <strong>Passkey (WebAuthn / FIDO2) login</strong>: new optional endpoints under <code>/{prefix}/{database}/passkey/</code> let users sign in with a passkey and receive the same JWT as <code>/token</code>. Enrolment accepts HTTP Basic credentials only, so a stolen session cannot create permanent access. Enable with <code>WEBAUTHN_RP_ID</code> (requires <code>JWT_SECRET</code> and the new <code>sql/passkeys.sql</code> module). See the new Passkeys page.</li>
+		<li>🛡️ <strong>Security hardening (code review)</strong>: the Prometheus <code>method</code> label can no longer be used to exhaust memory with ever-new method names, Basic-auth pool cache keys and idempotency keys can no longer collide between users, a callable <code>save_idempotency_key</code> can no longer reserve keys in another role's namespace, the PID file is written safely, and the JWT Getter tool escapes the decoded payload. Re-apply <code>sql/schema.sql</code> (and <code>sql/passkeys.sql</code> if you use passkeys).</li>
+		<li>🐛 <strong>Fixes</strong>: MCP results and SSE <code>NOTIFY</code> payloads no longer corrupt integers above 2<sup>53</sup>, and <code>api.universal_read</code> now caps <code>limit</code> at 1000 (configurable).</li>
+		<li>📚 <strong>Docs</strong>: Security, Configuration and Metrics pages updated in all languages; schema.org markup added to the home page.</li>
+	</ul>
+
+	<p class="whats-new-subtitle">v3.0.1</p>
+	<ul>
+		<li>🐛 <strong>SSE fixes</strong>: streams are no longer cut off after 60 seconds, and graceful shutdown with a connected SSE client no longer hits the drain deadline and exits with an error.</li>
+		<li>🐛 <strong>Other fixes</strong>: MCP <code>resources/list</code> no longer hides schemas whose name merely starts with <code>pg</code>; JSON <code>null</code> in <code>universal_*</code> filters now means <code>IS NULL</code>; CORS preflight allows the MCP request headers, so browser-based MCP clients work; <code>/sse</code> answers 503 instead of 429 when a <code>LISTEN</code> fails; <code>-start=true</code> works. Re-apply <code>sql/mcp_functions.sql</code>.</li>
+		<li>🎨 <strong>Docs</strong>: vector logo used on the home page and as an SVG favicon.</li>
+	</ul>
 
 	<p class="whats-new-subtitle">v3.0.0</p>
 	<ul>

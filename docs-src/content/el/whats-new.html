@@ -1,6 +1,7 @@
 ---
 title: "Τι Νέο Υπάρχει"
 description: "Τι Νέο Υπάρχει - PgArachne"
+outputs: ["html", "newsfeed"]
 menu:
   main:
     name: "Τι Νέο Υπάρχει"
@@ -10,6 +11,21 @@ menu:
 <section id="whats-new" class="section-light">
 	<h2>Τι Νέο Υπάρχει</h2>
 	<p>Πιο αναλυτικές πληροφορίες σχετικά με τις αλλαγές σε κάθε έκδοση μπορείτε να βρείτε στα <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
+
+	<p class="whats-new-subtitle">v3.1.0</p>
+	<ul>
+		<li>🔑 <strong>Σύνδεση με passkey (WebAuthn / FIDO2)</strong>: νέα προαιρετικά endpoints κάτω από <code>/{prefix}/{database}/passkey/</code> επιτρέπουν τη σύνδεση με passkey και επιστρέφουν το ίδιο JWT με το <code>/token</code>. Η εγγραφή δέχεται μόνο διαπιστευτήρια HTTP Basic, ώστε μια κλεμμένη συνεδρία να μη δημιουργεί μόνιμη πρόσβαση. Ενεργοποιείται με το <code>WEBAUTHN_RP_ID</code> (απαιτεί <code>JWT_SECRET</code> και τη νέα ενότητα <code>sql/passkeys.sql</code>). Δείτε τη νέα σελίδα Passkeys.</li>
+		<li>🛡️ <strong>Ενίσχυση ασφάλειας (code review)</strong>: η ετικέτα <code>method</code> του Prometheus δεν μπορεί πλέον να χρησιμοποιηθεί για εξάντληση της μνήμης με συνεχώς νέα ονόματα μεθόδων, τα κλειδιά cache των pools Basic auth και τα κλειδιά ιδεμποτεντότητας δεν μπορούν πλέον να συγκρούονται μεταξύ χρηστών, η <code>save_idempotency_key</code> δεν μπορεί πλέον να δεσμεύει κλειδιά στον χώρο ονομάτων άλλου ρόλου, το αρχείο PID γράφεται με ασφάλεια και το εργαλείο JWT Getter κάνει escape στο αποκωδικοποιημένο payload. Εφαρμόστε ξανά το <code>sql/schema.sql</code> (και το <code>sql/passkeys.sql</code> αν χρησιμοποιείτε passkeys).</li>
+		<li>🐛 <strong>Διορθώσεις</strong>: τα αποτελέσματα MCP και τα payloads SSE <code>NOTIFY</code> δεν αλλοιώνουν πλέον ακέραιους πάνω από 2<sup>53</sup>, και η <code>api.universal_read</code> περιορίζει το <code>limit</code> στο 1000 (ρυθμιζόμενο).</li>
+		<li>📚 <strong>Τεκμηρίωση</strong>: ενημερώθηκαν οι σελίδες Ασφάλεια, Ρυθμίσεις και Μετρικές σε όλες τις γλώσσες· προστέθηκε σήμανση schema.org στην αρχική σελίδα.</li>
+	</ul>
+
+	<p class="whats-new-subtitle">v3.0.1</p>
+	<ul>
+		<li>🐛 <strong>Διορθώσεις SSE</strong>: οι ροές δεν διακόπτονται πλέον μετά από 60 δευτερόλεπτα και ο ομαλός τερματισμός με συνδεδεμένο πελάτη SSE δεν φτάνει πλέον στο χρονικό όριο ούτε τελειώνει με σφάλμα.</li>
+		<li>🐛 <strong>Άλλες διορθώσεις</strong>: το MCP <code>resources/list</code> δεν κρύβει πλέον σχήματα των οποίων το όνομα απλώς αρχίζει από <code>pg</code>· το JSON <code>null</code> στα φίλτρα <code>universal_*</code> σημαίνει πλέον <code>IS NULL</code>· το CORS preflight επιτρέπει τις κεφαλίδες MCP, ώστε να λειτουργούν οι MCP πελάτες στον περιηγητή· το <code>/sse</code> απαντά 503 αντί για 429 όταν αποτύχει ένα <code>LISTEN</code>· το <code>-start=true</code> λειτουργεί. Εφαρμόστε ξανά το <code>sql/mcp_functions.sql</code>.</li>
+		<li>🎨 <strong>Τεκμηρίωση</strong>: διανυσματικό λογότυπο στην αρχική σελίδα και ως favicon SVG.</li>
+	</ul>
 
 	<p class="whats-new-subtitle">v3.0.0</p>
 	<ul>

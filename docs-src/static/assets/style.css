@@ -2064,3 +2064,21 @@ html[data-theme="dark"] .card:hover {
 	border: 1px solid rgba(128, 128, 128, 0.3);
 	box-shadow: var(--shadow-main);
 }
+
+.doc-meta-right {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.rss-link {
+	display: inline-flex;
+	color: #f26522;
+	line-height: 0;
+}
+.rss-link svg {
+	width: 22px;
+	height: 22px;
+}
+.rss-link:hover {
+	color: #ff8a4d;
+}

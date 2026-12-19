@@ -79,3 +79,7 @@
   translation: "Nasazení a HTTPS"
 - id: link_metrics
   translation: "Metriky"
+- id: rss_label
+  translation: "RSS kanál"
+- id: rss_description
+  translation: "Novinky ve verzích PgArachne. Odebírejte zkopírováním adresy této stránky do čtečky RSS."

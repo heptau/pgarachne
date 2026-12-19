@@ -34,6 +34,16 @@ relativeURLs = true
     notAlternative = true
     permalinkable = false
 
+# RSS feed of the "What's New" page (one per language, generated from the
+# per-version blocks of content/<lang>/whats-new.html + data/releases.yaml
+# by layouts/_default/single.newsfeed.xml; enabled in that page's front matter).
+  [outputFormats.newsfeed]
+    baseName = "feed"
+    mediaType = "application/rss+xml"
+    isPlainText = true
+    notAlternative = true
+    rel = "alternate"
+
 [params]
   description = "PgArachne: High-performance PostgreSQL JSON-RPC gateway with SSE real-time updates and Prometheus metrics."
   ogDescription = "Turn PostgreSQL into a secure API instantly. JSON-RPC gateway with SSE real-time updates and Prometheus metrics."

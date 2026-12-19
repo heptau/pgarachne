@@ -1,0 +1,37 @@
+{{- /* RSS 2.0 feed of the "What's New" page. Items are the per-version blocks
+       (<p class="whats-new-subtitle">vX.Y.Z</p><ul>…</ul>) of the page's own
+       content, so the page stays the single source of truth; the publication
+       date of each version comes from data/releases.yaml. */ -}}
+{{- $page := . -}}
+{{- $blocks := split .RawContent "<p class=\"whats-new-subtitle\">" -}}
+<?xml version="1.0" encoding="utf-8"?>
+<?xml-stylesheet type="text/xsl" href="../../assets/rss.xsl"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>PgArachne – {{ .Title }}</title>
+<link>{{ .Permalink }}</link>
+<description>{{ i18n "rss_description" }}</description>
+<language>{{ .Site.Language.Lang }}</language>
+<generator>Hugo</generator>
+<image><url>{{ "assets/pgarachne-icon.png" | absURL }}</url><title>PgArachne</title><link>{{ .Permalink }}</link></image>
+{{- with $page.OutputFormats.Get "newsfeed" }}
+<atom:link href="{{ .Permalink }}" rel="self" type="application/rss+xml"/>
+{{- end }}
+{{- range $i, $b := $blocks }}
+{{- if gt $i 0 }}
+{{- $ver := replaceRE `^v([0-9][0-9.]*)</p>(?s:.*)` "$1" $b }}
+{{- $date := index hugo.Data.releases $ver }}
+{{- $body := replaceRE `^v[0-9][0-9.]*</p>` "" $b | replaceRE `(?s)</section>.*` "" | strings.TrimSpace }}
+{{- if $date }}
+<item>
+<title>PgArachne v{{ $ver }}</title>
+<link>{{ $page.Permalink }}</link>
+<guid isPermaLink="false">pgarachne-{{ $ver }}</guid>
+<pubDate>{{ (time.AsTime $date).Format "Mon, 02 Jan 2006 00:00:00 +0000" }}</pubDate>
+<description><![CDATA[{{ $body | safeHTML }}]]></description>
+</item>
+{{- end }}
+{{- end }}
+{{- end }}
+</channel>
+</rss>

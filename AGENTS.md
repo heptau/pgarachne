@@ -219,6 +219,7 @@ All endpoints follow `/{prefix}/{database}/{protocol}` (e.g. `/db/mydb/jsonrpc`,
 - `tools/sse-tester/` — minimal HTML page for manually exercising the SSE endpoint from a browser
 - `docs-src/` — Hugo documentation sources (7 languages: cs, en, de, es, fr, it, pt)
 - `docs-src/static/demo/quickstart/` — Hello World example (`hello_world.sql`, `index.html`) used by the Quick Start page; keep in sync with the snippets in `docs-src/content/*/quickstart.html`
+- `docs-src/data/releases.yaml` — release dates for the What's New RSS feed (see Release Checklist)
 - `docs-src/i18n/*.yaml` — localised hero section strings; rendered with `| safeHTML` to allow `<br>` tags
 - `docs-src/layouts/index.html` — home page template; uses `| safeHTML` for i18n hero fields
 - `docs/` — generated static documentation site
@@ -244,6 +245,12 @@ All endpoints follow `/{prefix}/{database}/{protocol}` (e.g. `/db/mydb/jsonrpc`,
 - Documentation links in `_index.html` must use relative paths without language prefix (e.g. `architectural-decisions/`, not `cs/architectural-decisions.html`) because Hugo adds the language prefix automatically.
 - i18n strings in `docs-src/i18n/*.yaml` that contain HTML (e.g. `<br>`) require the template to use `| safeHTML`; this is already applied in `docs-src/layouts/index.html`.
 - For contributor-facing workflow and contribution conventions, see `CONTRIBUTING.md`.
+
+## Release Checklist: What's New page + RSS
+- **Before every release** (or right after, if it was forgotten) update the "What's New" docs page, `docs-src/content/<lang>/whats-new.html`, in **all 10 languages**: add a `<p class="whats-new-subtitle">vX.Y.Z</p><ul>…</ul>` block above the previous newest one (derive it from the `CHANGELOG.md` section), and add the version's date to `docs-src/data/releases.yaml`.
+- Each language has an **RSS feed** of that page at `/{lang}/whats-new/feed.xml`, built by Hugo (`outputs: ["html", "newsfeed"]` in the page front matter, output format `newsfeed` in `config.toml`, template `docs-src/layouts/_default/single.newsfeed.xml`). Items are generated from the per-version blocks of the page itself + the dates in `data/releases.yaml`, so updating the page updates the feed — a block whose version has no date in `releases.yaml` is silently left out of the feed.
+- `docs-src/static/assets/rss.xsl` is the XSLT that renders the feed in browsers; it is language-neutral (texts come from the feed). The page shows only an RSS icon (in `single.html`, next to the reading time) and `baseof.html` adds `<link rel="alternate" type="application/rss+xml">`. The feed's `xml-stylesheet` href is the fixed relative `../../assets/rss.xsl` (plain-text output is not rewritten by `relativeURLs`).
+- Rebuild with `make docs` and commit `docs/` too.
 
 ## AI_CONTEXT Maintenance Rule
 - This file should be updated automatically after meaningful architectural, security, release, routing, configuration, or documentation workflow changes.

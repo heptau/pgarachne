@@ -79,3 +79,7 @@
   translation: "Bereitstellung & HTTPS"
 - id: link_metrics
   translation: "Metriken"
+- id: rss_label
+  translation: "RSS-Feed"
+- id: rss_description
+  translation: "PgArachne-Release-Notes. Abonnieren Sie, indem Sie die Adresse dieser Seite in Ihren Feed-Reader kopieren."

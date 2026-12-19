@@ -79,3 +79,7 @@
   translation: "Wdrożenie i HTTPS"
 - id: link_metrics
   translation: "Metryki"
+- id: rss_label
+  translation: "Kanał RSS"
+- id: rss_description
+  translation: "Nowości w wersjach PgArachne. Subskrybuj, kopiując adres tej strony do czytnika RSS."

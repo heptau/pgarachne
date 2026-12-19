@@ -17,6 +17,7 @@ The complete English documentation is also available as a single plain-text file
 - [MCP (Model Context Protocol)](https://www.pgarachne.com/en/mcp/): Native MCP endpoint so AI clients can call PostgreSQL functions as tools.
 - [File Download](https://www.pgarachne.com/en/file-download/): Binary files and ZIP archives served by PostgreSQL functions via the /file endpoint.
 - [Real-time Notifications (SSE)](https://www.pgarachne.com/en/real-time-notifications/): Streaming PostgreSQL NOTIFY events to clients over Server-Sent Events.
+- [Passkeys (WebAuthn)](https://www.pgarachne.com/en/passkeys/): Passwordless login with passkeys (WebAuthn / FIDO2) that returns the standard PgArachne JWT.
 - [Security & Authentication](https://www.pgarachne.com/en/security-roles/): JWT authentication mapped to native PostgreSQL roles, and Row-Level Security.
 - [Deployment & HTTPS](https://www.pgarachne.com/en/deployment-https/): Running PgArachne behind a reverse proxy with TLS.
 - [Idempotency Key Cleanup](https://www.pgarachne.com/en/idempotency-cleanup/): Maintenance of the pgarachne.requests table.

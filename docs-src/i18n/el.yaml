@@ -79,3 +79,7 @@
   translation: "Ανάπτυξη & HTTPS"
 - id: link_metrics
   translation: "Μετρικές"
+- id: rss_label
+  translation: "Ροή RSS"
+- id: rss_description
+  translation: "Σημειώσεις εκδόσεων του PgArachne. Εγγραφείτε αντιγράφοντας τη διεύθυνση αυτής της σελίδας στον αναγνώστη ροών σας."
