@@ -7,6 +7,8 @@ Dates are the day the corresponding Git tag was created (UTC).
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-21
+
 ### Fixed
 
 - Dependencies: `golang.org/x/net` v0.60.0 → v0.64.0 (GO-2026-7052, reachable through HTTP/2 response writing; failed the CI `govulncheck` step), with `x/sys` and `x/text` bumped alongside.
