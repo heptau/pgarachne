@@ -37,18 +37,22 @@ WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
 	<table class="config-table">
 		<thead><tr><th>Endpoint</th><th>Uwierzytelnianie</th><th>Cel</th></tr></thead>
 		<tbody>
-			<tr><td><code>POST …/passkey/register/options</code></td><td>tylko HTTP Basic</td><td>Rozpoczyna rejestrację; zwraca <code>{challenge_id, publicKey}</code> dla <code>navigator.credentials.create()</code>.</td></tr>
-			<tr><td><code>POST …/passkey/register</code></td><td>tylko HTTP Basic</td><td>Treść <code>{challenge_id, device_name?, credential}</code>; zapisuje klucz. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>HTTP Basic, enrollment token lub step-up — nigdy token bearer</td><td>Rozpoczyna rejestrację; zwraca <code>{challenge_id, publicKey}</code> dla <code>navigator.credentials.create()</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>ten sam dowód co <code>register/options</code></td><td>Treść <code>{challenge_id, device_name?, credential}</code>; zapisuje klucz. <code>201</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login/options</code></td><td>brak</td><td>Rozpoczyna logowanie z kluczem wykrywalnym (discoverable); zwraca <code>{challenge_id, publicKey}</code> dla <code>navigator.credentials.get()</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login</code></td><td>brak</td><td>Treść <code>{challenge_id, credential}</code>; zwraca JWT sesji.</td></tr>
 			<tr><td><code>GET …/passkey/credentials</code></td><td>dowolne</td><td>Passkeys wywołującego (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — nigdy materiał kluczowy.</td></tr>
 			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>dowolne</td><td>Usuwa jeden z własnych passkeys wywołującego; klucz innej roli daje <code>404</code>.</td></tr>
 		</tbody>
 	</table>
-	<p><strong>Dlaczego rejestracja wymaga hasła.</strong> Gdyby token bearer mógł zarejestrować passkey, każdy, kto
+	<p><strong>Jak autoryzowana jest rejestracja.</strong> Gdyby token bearer mógł zarejestrować passkey, każdy, kto
 		ukradłby JWT sesji (lub długotrwały token API), mógłby dodać własny authenticator i zachować dostęp
-		na zawsze. Rejestracja wymaga więc świeżych danych HTTP Basic. Pola binarne w JSON są kodowane
-		Base64URL, zgodnie z formatem JSON WebAuthn.</p>
+		na zawsze. Rejestracja przyjmuje więc dokładnie trzy rodzaje dowodu i nigdy JWT ani tokenu API:
+		świeże dane <strong>HTTP Basic</strong>, jednorazowy <strong>enrollment token</strong> (token rejestracyjny)
+		(<code>Authorization: Enrollment pke_…</code>) lub asercję <strong>step-up</strong> (uwierzytelnienie wzmocnione) passkey, który
+		rola już posiada. Dwa ostatnie działają dla ról z zablokowanym hasłem
+		(<a href="#passkey-only">patrz niżej</a>). Oba żądania rejestracji muszą używać tego samego rodzaju dowodu.
+		Pola binarne w JSON są kodowane Base64URL, zgodnie z formatem JSON WebAuthn.</p>
 
 	<h3>Przykład w przeglądarce</h3>
 <pre><code>const b64 = {
@@ -81,12 +85,119 @@ const {token} = await res.json();   // use as "Authorization: Bearer " + token</
 		We współczesnych przeglądarkach <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> oraz
 		<code>.toJSON()</code> wykonują kodowanie za Ciebie.</p>
 
+	<h3 id="enrollment">Rejestracja bez hasła</h3>
+	<h4>Enrollment tokeny (pierwszy passkey, odzyskiwanie)</h4>
+	<p>Administrator wystawia jednorazowy token dla roli. Użytkownik rejestruje wtedy passkey za jego pomocą i
+		nigdy nie potrzebuje hasła. Tokeny mogą wystawiać i unieważniać tylko członkowie <code>pgarachne_admin</code> (tak jak w
+		przypadku <code>add_api_token</code>):</p>
+<pre><code>SELECT pgarachne.passkey_enrollment_issue('alice');                       -- ważny 24 godziny
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours');            -- własny czas życia (5 minut – 7 dni)
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours', true);      -- odzyskiwanie: zastępuje wszystkie istniejące passkeys
+SELECT pgarachne.passkey_enrollment_revoke('alice');                      -- unieważnia niewykorzystany token</code></pre>
+	<p>Funkcja zwraca token tylko raz (<code>pke_</code> + 64 znaki szesnastkowe); przechowywany jest wyłącznie jego skrót SHA-256.
+		Przekaż go użytkownikowi jako link, np. <code>https://app.example.com/enroll#pke_…</code> — część po
+		<code>#</code> nigdy nie jest wysyłana do serwera, więc nie trafia do logów dostępu. Twoja strona odczytuje ją z
+		<code>location.hash</code> i wysyła <code>Authorization: Enrollment &lt;token&gt;</code> zarówno z
+		<code>register/options</code>, jak i z <code>register</code>.</p>
+	<ul>
+		<li>Token działa <strong>tylko raz</strong>: <code>register</code> zużywa go przed weryfikacją passkey, więc
+			nieudana próba go spala i trzeba wystawić nowy.</li>
+		<li>Rola ma najwyżej jeden aktywny token; wystawienie nowego unieważnia poprzedni.</li>
+		<li>Nieznany, wygasły, zużyty lub nieprawidłowy token zawsze dostaje to samo <code>401</code> i wlicza się do
+			limitów logowania.</li>
+		<li>Z <code>revoke_existing</code> (trzeci argument <code>true</code>) stare passkeys roli są
+			usuwane razem z nową rejestracją — użyj tego, gdy użytkownik stracił wszystkie urządzenia.</li>
+		<li>Token jest akceptowany tylko przez endpointy <code>passkey/register*</code> — nigdy przez JSON-RPC, MCP,
+			<code>/token</code> ani nic innego.</li>
+	</ul>
+
+	<h4>Dodawanie kolejnego passkey (step-up)</h4>
+	<p>Użytkownik, który nadal ma passkey, może dodać kolejny (nowy telefon, klucz zapasowy) bez administratora:
+		istniejący passkey podpisuje nowe wyzwanie logowania, a ta asercja — nie JWT — autoryzuje nową
+		rejestrację. Nagłówek <code>Authorization</code> nie jest wysyłany.</p>
+<pre><code>// 1. Zaloguj się istniejącym passkey, dokładnie jak w przykładzie powyżej — ale nie
+//    wymieniaj go na token; zachowaj treść {challenge_id, credential}, którą wysłałbyś POST-em do /login.
+const stepUp = {challenge_id: o.challenge_id, credential: /* zserializowana asercja */};
+
+// 2. Poproś o opcje rejestracji, przedstawiając asercję.
+const r = await (await fetch(base + '/register/options', {
+  method: 'POST', body: JSON.stringify({step_up: stepUp}),
+})).json();
+
+// 3. Utwórz nowy passkey i zakończ; znów bez nagłówka Authorization.
+//    (zdekoduj r.publicKey jak w przykładzie logowania, navigator.credentials.create(), potem)
+await fetch(base + '/register', {method: 'POST', body: JSON.stringify({
+  challenge_id: r.challenge_id, device_name: 'Backup key', credential: /* zserializowane poświadczenie */,
+})});</code></pre>
+	<p>Asercja jest weryfikowana jak logowanie (wyzwanie jednorazowe, licznik podpisów, limit żądań);
+		wyzwanie zwracane przez <code>register/options</code> jest powiązane z tą rolą i działa tylko raz.</p>
+
+	<h3 id="passkey-only">Role tylko z passkey: blokowanie hasła</h3>
+	<p>PgArachne nigdy nie usuwa hasła roli — należy ono do PostgreSQL, a passkey to tylko inny sposób na uzyskanie
+		tego samego JWT. Aby rola korzystała wyłącznie z passkey, zablokuj hasło w PostgreSQL. Oba rodzaje
+		logowania docierają do bazy danych inaczej i dlatego to działa:</p>
+	<ul>
+		<li><strong>Hasło</strong> (<code>/token</code>, HTTP Basic na dowolnym endpoincie, <code>psql</code>): połączenie z
+			PostgreSQL <em>jako ta rola</em> — obowiązują jej hasło i reguły <code>pg_hba.conf</code>.</li>
+		<li><strong>Passkey</strong>: bramka sama weryfikuje passkey, potem łączy się jako rola serwisowa i
+			wykonuje <code>SET LOCAL ROLE</code> — rola nigdy nie loguje się do PostgreSQL, więc zablokowanie jej logowania nie
+			wpływa na passkeys.</li>
+	</ul>
+
+	<h4>Wariant A — <code>pg_hba.conf</code> (samodzielnie zarządzany PostgreSQL)</h4>
+<pre><code>CREATE ROLE passkey_only NOLOGIN;
+GRANT passkey_only TO alice;                -- jeden użytkownik lub cała rola grupowa (członkostwo jest dziedziczone)</code></pre>
+<pre><code># pg_hba.conf — wygrywa pierwsza pasująca linia, więc te trafiają nad pozostałe linie
+host  all  pgarachne        10.0.0.5/32  scram-sha-256   # rola serwisowa bramki (Twoja zwykła linia)
+host  all  +passkey_only    all          reject          # "all" obejmuje IPv4 i IPv6
+local all  +passkey_only                 reject</code></pre>
+	<p><strong>Linia roli serwisowej musi być pierwsza.</strong> Rola bramki (<code>pgarachne</code>) ma nadaną
+		każdą rolę użytkownika, w którą się wciela, więc jest też pośrednim członkiem <code>passkey_only</code>, a
+		<code>+passkey_only</code> zablokowałoby samą bramkę. Po edycji pliku wykonaj
+		<code>SELECT pg_reload_conf();</code>; późniejsze <code>GRANT</code>/<code>REVOKE</code> grupy nie wymagają przeładowania.</p>
+
+	<h4>Wariant B — usunięcie hasła (zarządzany PostgreSQL)</h4>
+	<p>Tam, gdzie nie można edytować <code>pg_hba.conf</code> (RDS, Cloud SQL, Azure…):</p>
+<pre><code>ALTER ROLE alice PASSWORD NULL;   -- rola zachowuje LOGIN, którego wymagają passkeys</code></pre>
+
+	<h4>Całość razem</h4>
+<pre><code>CREATE ROLE alice LOGIN;                       -- bez hasła
+GRANT alice TO pgarachne;                      -- bramka może wykonać SET ROLE na alice
+GRANT passkey_only TO alice;                   -- wariant A
+SELECT pgarachne.passkey_enrollment_issue('alice');   -- wyślij link do alice</code></pre>
+	<table class="config-table">
+		<thead><tr><th>Próba</th><th>Wynik</th></tr></thead>
+		<tbody>
+			<tr><td><code>psql -U alice …</code></td><td>odrzucona przez PostgreSQL</td></tr>
+			<tr><td><code>POST …/token</code> z hasłem alice</td><td><code>401</code>, brak JWT</td></tr>
+			<tr><td>HTTP Basic na <code>/jsonrpc</code>, <code>/mcp</code>, …</td><td><code>401</code></td></tr>
+			<tr><td>Logowanie passkey → JWT → <code>/jsonrpc</code></td><td>działa</td></tr>
+			<tr><td>Rejestracja passkey (token lub step-up)</td><td>działa</td></tr>
+		</tbody>
+	</table>
+	<p>Warto wiedzieć:</p>
+	<ul>
+		<li><strong>Tokeny API nie są blokowane.</strong> Używają tego samego połączenia roli serwisowej i tego samego
+			<code>SET ROLE</code> co passkeys. Nie wystawiaj ich roli tylko z passkey i usuń istniejące
+			(<code>pgarachne.api_tokens</code>).</li>
+		<li>JWT uzyskane za pomocą hasła przed jego zablokowaniem pozostają ważne do wygaśnięcia
+			(<code>JWT_EXPIRY_HOURS</code>, domyślnie 8).</li>
+		<li>Dla istniejącego użytkownika bezpieczna kolejność to najpierw zarejestrować passkey, potem zablokować hasło;
+			nowi użytkownicy w ogóle nie potrzebują hasła.</li>
+		<li>Zachęcaj użytkowników do zarejestrowania co najmniej dwóch passkeys (na przykład telefon i klucz bezpieczeństwa).
+			Jeśli wszystkie zostaną utracone, wystaw token odzyskiwania z <code>revoke_existing</code>.</li>
+		<li>Wyświetlanie i usuwanie własnych passkeys (<code>…/passkey/credentials</code>) działa przy każdym ważnym logowaniu,
+			więc sesja z passkey może usunąć pozostałe passkeys użytkownika.</li>
+	</ul>
+
 	<h3>Uwagi dotyczące bezpieczeństwa</h3>
 	<ul>
 		<li>Wyzwania (challenges) są przechowywane w PostgreSQL (w tabeli unlogged), są <strong>jednorazowe</strong> — usuwane
 			w chwili przedstawienia, nawet jeśli weryfikacja później się nie powiedzie — i wygasają po <code>WEBAUTHN_CHALLENGE_TTL</code>.
 			Wygasłe wiersze są usuwane przy każdym zapisie; liczba nieuwierzytelnionych wyzwań logowania jest ograniczona.</li>
 		<li>Weryfikacja użytkownika (biometria / PIN) oraz klucze wykrywalne (discoverable) są wymagane.</li>
+		<li>Enrollment tokeny są losowe, przechowywane wyłącznie jako skróty SHA-256, jednorazowe, krótkotrwałe i powiązane z jedną
+			rolą; wyzwania step-up są powiązane z rolą passkey, który je podpisał, i działają tylko raz.</li>
 		<li>Licznik podpisów, który się cofa (dla authenticatorów, które go używają), jest traktowany jako sklonowany
 			klucz i odrzucany. Zsynchronizowane passkeys zawsze raportują <code>0</code> i nie są tym objęte.</li>
 		<li>Nieuwierzytelnione próby logowania wliczają się do <code>LOGIN_RATE_LIMIT_PER_IP</code>; niepowodzenia zwracają

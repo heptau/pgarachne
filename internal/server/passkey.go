@@ -33,9 +33,12 @@ import (
 //   - A passkey is bound to a PostgreSQL role (sql/passkeys.sql). Eligibility
 //     (login-capable, not superuser, not expired, switchable) is decided in SQL
 //     by pgarachne.passkey_role_ok on every registration and every login.
-//   - Registering a passkey requires HTTP Basic credentials — not a JWT or API
-//     token — so a stolen short-lived session cannot be turned into permanent
-//     access by enrolling an attacker's authenticator.
+//   - Registering a passkey requires one of three proofs — HTTP Basic
+//     credentials, a one-time enrollment token issued by an administrator
+//     (Authorization: Enrollment pke_…), or a step-up assertion of an already
+//     registered passkey — and never a JWT or API token, so a stolen
+//     short-lived session cannot be turned into permanent access by enrolling
+//     an attacker's authenticator. See passkey_enroll.go.
 //   - Challenges live in PostgreSQL, are single-use (deleted when fetched, even
 //     if verification then fails) and expire after WEBAUTHN_CHALLENGE_TTL.
 //   - All passkey SQL is executed by the service role; the functions are not
@@ -262,46 +265,62 @@ func writePasskeyDBError(c *gin.Context, op string, err error) {
 }
 
 // putChallenge stores session data and returns the new challenge id.
-func putChallenge(ctx context.Context, db *sql.DB, flow, role string, session *webauthn.SessionData, ttl time.Duration) (string, error) {
+// authMethod / enrollmentID record how a registration was authorised (see
+// the auth* constants); login challenges use authMethodBasic and no enrollment.
+func putChallenge(ctx context.Context, db *sql.DB, flow, role string, session *webauthn.SessionData, ttl time.Duration, authMethod, enrollmentID string) (string, error) {
 	data, err := json.Marshal(session)
 	if err != nil {
 		return "", err
 	}
-	var roleArg any
+	var roleArg, enrollArg any
 	if role != "" {
 		roleArg = role
 	}
+	if enrollmentID != "" {
+		enrollArg = enrollmentID
+	}
 	var id string
 	err = db.QueryRowContext(ctx,
-		`SELECT pgarachne.passkey_challenge_put($1, $2, $3::jsonb, make_interval(secs => $4), $5)`,
-		flow, roleArg, string(data), ttl.Seconds(), maxPendingLoginChallenges,
+		`SELECT pgarachne.passkey_challenge_put($1, $2, $3::jsonb, make_interval(secs => $4), $5, $6, $7::uuid)`,
+		flow, roleArg, string(data), ttl.Seconds(), maxPendingLoginChallenges, authMethod, enrollArg,
 	).Scan(&id)
 	return id, err
 }
 
+// takenChallenge is a consumed challenge.
+type takenChallenge struct {
+	role         string
+	session      webauthn.SessionData
+	authMethod   string
+	enrollmentID string
+}
+
 // takeChallenge atomically consumes a challenge. found is false for an
 // unknown, already used, expired or wrong-flow challenge.
-func takeChallenge(ctx context.Context, db *sql.DB, id, flow string) (role string, session webauthn.SessionData, found bool, err error) {
+func takeChallenge(ctx context.Context, db *sql.DB, id, flow string) (ch takenChallenge, found bool, err error) {
 	if _, perr := uuid.Parse(id); perr != nil {
-		return "", session, false, nil
+		return ch, false, nil
 	}
 	var (
-		roleNull sql.NullString
-		raw      []byte
+		roleNull   sql.NullString
+		raw        []byte
+		method     string
+		enrollNull sql.NullString
 	)
 	err = db.QueryRowContext(ctx,
-		`SELECT role_name, session_data FROM pgarachne.passkey_challenge_take($1::uuid, $2)`, id, flow,
-	).Scan(&roleNull, &raw)
+		`SELECT role_name, session_data, auth_method, enrollment_id::text FROM pgarachne.passkey_challenge_take($1::uuid, $2)`, id, flow,
+	).Scan(&roleNull, &raw, &method, &enrollNull)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", session, false, nil
+		return ch, false, nil
 	}
 	if err != nil {
-		return "", session, false, err
+		return ch, false, err
 	}
-	if err := json.Unmarshal(raw, &session); err != nil {
-		return "", session, false, fmt.Errorf("decode session data: %w", err)
+	if err := json.Unmarshal(raw, &ch.session); err != nil {
+		return ch, false, fmt.Errorf("decode session data: %w", err)
 	}
-	return roleNull.String, session, true, nil
+	ch.role, ch.authMethod, ch.enrollmentID = roleNull.String, method, enrollNull.String
+	return ch, true, nil
 }
 
 // requireBasicRole authenticates the caller with HTTP Basic credentials only
@@ -377,25 +396,23 @@ func (s *Server) loadPasskeyUser(ctx context.Context, db *sql.DB, role, database
 // registration
 // ---------------------------------------------------------------------------
 
-// POST /passkey/register/options — begin enrolling a passkey for the caller.
+// POST /passkey/register/options — begin enrolling a passkey. The caller
+// proves who they are with Basic credentials, an enrollment token or a
+// step-up assertion (see authorizeRegisterOptions).
 func (s *Server) handlePasskeyRegisterOptions(c *gin.Context) {
 	databaseName, ok := s.passkeyPrologue(c)
 	if !ok {
 		return
 	}
-	role, ok := s.requireBasicRole(c, databaseName)
+	ctx, cancel := passkeyCtx(c)
+	defer cancel()
+
+	proof, db, ok := s.authorizeRegisterOptions(ctx, c, databaseName)
 	if !ok {
 		recordPasskeyEvent("register_options", "denied")
 		return
 	}
-	db, err := s.passkeyDB(databaseName)
-	if err != nil {
-		slog.Error("Database connection failed", "database", databaseName, "error", err)
-		jsonError(c, http.StatusServiceUnavailable, 0, "Database connection failed")
-		return
-	}
-	ctx, cancel := passkeyCtx(c)
-	defer cancel()
+	role := proof.role
 
 	user, err := s.loadPasskeyUser(ctx, db, role, databaseName)
 	if err != nil {
@@ -403,7 +420,9 @@ func (s *Server) handlePasskeyRegisterOptions(c *gin.Context) {
 		writePasskeyDBError(c, "register_options.user", err)
 		return
 	}
-	if len(user.credentials) >= maxPasskeysPerRole {
+	// A recovery token (revoke_existing) replaces all passkeys, so the limit
+	// that matters is the one after the replacement.
+	if len(user.credentials) >= maxPasskeysPerRole && proof.method != authMethodEnrollment {
 		recordPasskeyEvent("register_options", "limit")
 		jsonError(c, http.StatusConflict, 0, "Too many passkeys registered for this user; delete one first")
 		return
@@ -416,7 +435,7 @@ func (s *Server) handlePasskeyRegisterOptions(c *gin.Context) {
 		jsonError(c, http.StatusInternalServerError, 0, "Internal passkey error")
 		return
 	}
-	id, err := putChallenge(ctx, db, passkeyFlowRegister, role, session, s.passkeyTTL())
+	id, err := putChallenge(ctx, db, passkeyFlowRegister, role, session, s.passkeyTTL(), proof.method, proof.enrollmentID)
 	if err != nil {
 		recordPasskeyEvent("register_options", "error")
 		writePasskeyDBError(c, "register_options.put", err)
@@ -438,7 +457,10 @@ func (s *Server) handlePasskeyRegister(c *gin.Context) {
 	if !ok {
 		return
 	}
-	role, ok := s.requireBasicRole(c, databaseName)
+	ctx, cancel := passkeyCtx(c)
+	defer cancel()
+
+	method, basicRole, tokenHash, ok := s.authorizeRegisterFinish(c, databaseName)
 	if !ok {
 		recordPasskeyEvent("register", "denied")
 		return
@@ -456,14 +478,16 @@ func (s *Server) handlePasskeyRegister(c *gin.Context) {
 	db, err := s.passkeyDB(databaseName)
 	if err != nil {
 		slog.Error("Database connection failed", "database", databaseName, "error", err)
-		jsonError(c, http.StatusServiceUnavailable, 0, "Database connection failed")
+		if method == authMethodBasic {
+			jsonError(c, http.StatusServiceUnavailable, 0, "Database connection failed")
+		} else {
+			passkeyUnavailable(c)
+		}
 		return
 	}
-	ctx, cancel := passkeyCtx(c)
-	defer cancel()
 
 	// The challenge is consumed first, so it is single-use whatever happens next.
-	challengeRole, session, found, err := takeChallenge(ctx, db, req.ChallengeID, passkeyFlowRegister)
+	challenge, found, err := takeChallenge(ctx, db, req.ChallengeID, passkeyFlowRegister)
 	if err != nil {
 		recordPasskeyEvent("register", "error")
 		writePasskeyDBError(c, "register.take", err)
@@ -474,12 +498,39 @@ func (s *Server) handlePasskeyRegister(c *gin.Context) {
 		jsonError(c, http.StatusBadRequest, 0, "Passkey challenge is invalid or expired")
 		return
 	}
-	// The challenge must have been issued to this very caller.
-	if challengeRole != role {
-		slog.Warn("Passkey registration challenge belongs to another role", "caller", role, "challenge_role", challengeRole)
-		recordPasskeyEvent("register", "role_mismatch")
+	// The challenge must have been issued under the same kind of proof.
+	if challenge.authMethod != method {
+		slog.Warn("Passkey registration challenge issued under another authorisation", "method", method, "challenge_method", challenge.authMethod)
+		recordPasskeyEvent("register", "method_mismatch")
 		jsonError(c, http.StatusForbidden, 0, "Passkey challenge does not belong to this user")
 		return
+	}
+	role, replaceExisting := challenge.role, false
+	switch method {
+	case authMethodBasic:
+		// …and to this very caller.
+		if challenge.role != basicRole {
+			slog.Warn("Passkey registration challenge belongs to another role", "caller", basicRole, "challenge_role", challenge.role)
+			recordPasskeyEvent("register", "role_mismatch")
+			jsonError(c, http.StatusForbidden, 0, "Passkey challenge does not belong to this user")
+			return
+		}
+	case authMethodEnrollment:
+		// Consume the token before verifying anything: it works once, and a
+		// failed attempt burns it (the administrator issues a new one).
+		tokenRole, revoke, ok := s.takeEnrollment(ctx, c, db, challenge.enrollmentID, tokenHash)
+		if !ok {
+			return
+		}
+		if tokenRole != challenge.role {
+			recordPasskeyEvent("register", "role_mismatch")
+			jsonError(c, http.StatusForbidden, 0, "Passkey challenge does not belong to this user")
+			return
+		}
+		replaceExisting = revoke
+	case authMethodStepUp:
+		// The challenge was only handed out after a fresh assertion by one of
+		// this role's passkeys; it carries the role.
 	}
 
 	user, err := s.loadPasskeyUser(ctx, db, role, databaseName)
@@ -495,7 +546,7 @@ func (s *Server) handlePasskeyRegister(c *gin.Context) {
 		jsonError(c, http.StatusBadRequest, 0, "Invalid passkey response")
 		return
 	}
-	credential, err := s.passkeys.CreateCredential(user, session, parsed)
+	credential, err := s.passkeys.CreateCredential(user, challenge.session, parsed)
 	if err != nil {
 		recordPasskeyEvent("register", "invalid")
 		slog.Warn("Passkey registration verification failed", "role", role, "error", err)
@@ -510,8 +561,8 @@ func (s *Server) handlePasskeyRegister(c *gin.Context) {
 		return
 	}
 	if _, err := db.ExecContext(ctx,
-		`SELECT pgarachne.passkey_add_credential($1, $2, $3, $4::jsonb, $5, $6)`,
-		role, user.handle, credential.ID, string(credJSON), int64(credential.Authenticator.SignCount), deviceName,
+		`SELECT pgarachne.passkey_add_credential($1, $2, $3, $4::jsonb, $5, $6, $7)`,
+		role, user.handle, credential.ID, string(credJSON), int64(credential.Authenticator.SignCount), deviceName, replaceExisting,
 	); err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
@@ -524,7 +575,7 @@ func (s *Server) handlePasskeyRegister(c *gin.Context) {
 		return
 	}
 	recordPasskeyEvent("register", "success")
-	slog.Info("Passkey registered", "role", role, "database", databaseName)
+	slog.Info("Passkey registered", "role", role, "database", databaseName, "method", method, "replaced_existing", replaceExisting)
 	c.JSON(http.StatusCreated, gin.H{
 		"credential_id": base64.RawURLEncoding.EncodeToString(credential.ID),
 		"device_name":   deviceName,
@@ -564,7 +615,7 @@ func (s *Server) handlePasskeyLoginOptions(c *gin.Context) {
 		jsonError(c, http.StatusInternalServerError, 0, "Internal passkey error")
 		return
 	}
-	id, err := putChallenge(ctx, db, passkeyFlowLogin, "", session, s.passkeyTTL())
+	id, err := putChallenge(ctx, db, passkeyFlowLogin, "", session, s.passkeyTTL(), authMethodBasic, "")
 	if err != nil {
 		recordPasskeyEvent("login_options", "error")
 		if isPasskeyMissingObject(err) {
@@ -619,7 +670,7 @@ func (s *Server) handlePasskeyLogin(c *gin.Context) {
 	ctx, cancel := passkeyCtx(c)
 	defer cancel()
 
-	_, session, found, err := takeChallenge(ctx, db, req.ChallengeID, passkeyFlowLogin)
+	out, err := s.verifyPasskeyAssertion(ctx, db, databaseName, req.ChallengeID, req.Credential)
 	if err != nil {
 		recordPasskeyEvent("login", "error")
 		if isPasskeyMissingObject(err) {
@@ -627,81 +678,15 @@ func (s *Server) handlePasskeyLogin(c *gin.Context) {
 			passkeyUnavailable(c)
 			return
 		}
-		writePasskeyDBError(c, "login.take", err)
+		writePasskeyDBError(c, assertionOp(err, "login"), err)
 		return
 	}
-	if !found {
-		fail("invalid_challenge")
-		return
-	}
-	parsed, err := protocol.ParseCredentialRequestResponseBytes(req.Credential)
-	if err != nil {
-		fail("unparsable", "error", err)
+	if out.reason != "" {
+		fail(out.reason, out.attrs...)
 		return
 	}
 
-	var role string
-	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
-		var (
-			roleName string
-			raw      []byte
-		)
-		err := db.QueryRowContext(ctx,
-			`SELECT role_name, credentials FROM pgarachne.passkey_find_for_login($1)`, userHandle,
-		).Scan(&roleName, &raw)
-		if err != nil {
-			return nil, err // sql.ErrNoRows: unknown user or role no longer eligible
-		}
-		creds, err := unmarshalCredentials(raw)
-		if err != nil {
-			return nil, err
-		}
-		role = roleName
-		return &passkeyUser{handle: userHandle, role: roleName, database: databaseName, credentials: creds}, nil
-	}
-	_, credential, err := s.passkeys.ValidatePasskeyLogin(handler, session, parsed)
-	if err != nil {
-		if isPasskeyMissingObject(err) {
-			slog.Error("Passkey SQL objects missing — apply sql/passkeys.sql", "database", databaseName, "error", err)
-			passkeyUnavailable(c)
-			return
-		}
-		fail("verification_failed", "error", err)
-		return
-	}
-	if role == "" || credential == nil {
-		fail("no_role")
-		return
-	}
-	// A counter that did not advance (non-zero counters only) means the
-	// credential may have been cloned.
-	if credential.Authenticator.CloneWarning {
-		fail("clone_warning", "role", role)
-		return
-	}
-
-	credJSON, err := marshalCredential(credential)
-	if err != nil {
-		recordPasskeyEvent("login", "error")
-		slog.Error("Marshal credential failed", "error", err)
-		jsonError(c, http.StatusInternalServerError, 0, "Internal passkey error")
-		return
-	}
-	var stored bool
-	if err := db.QueryRowContext(ctx, `SELECT pgarachne.passkey_touch($1, $2::jsonb, $3)`,
-		credential.ID, string(credJSON), int64(credential.Authenticator.SignCount)).Scan(&stored); err != nil {
-		recordPasskeyEvent("login", "error")
-		writePasskeyDBError(c, "login.touch", err)
-		return
-	}
-	if !stored {
-		// The credential vanished, or a concurrent login already stored a
-		// higher counter: treat it like a counter regression.
-		fail("stale_counter", "role", role)
-		return
-	}
-
-	if s.issueSessionToken(c, role, databaseName, []string{"hwk"}) {
+	if s.issueSessionToken(c, out.role, databaseName, []string{"hwk"}) {
 		recordPasskeyEvent("login", "success")
 	} else {
 		recordPasskeyEvent("login", "error")

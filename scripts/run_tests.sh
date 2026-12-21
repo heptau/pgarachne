@@ -70,6 +70,9 @@ export DB_PORT="$DB_PORT"
 export DB_USER="$PGARACHNE_USER"
 export PGPASSWORD="$PGARACHNE_PASSWORD"
 export JWT_SECRET="test_secret_0123456789abcdef_0123456789abcdef"
+# The container rejects passkey-only roles in pg_hba.conf: the tests that rely
+# on that fail (instead of skipping) when it does not hold.
+export PGARACHNE_TEST_HBA=1
 
 cd "$PROJECT_ROOT"
 # Coverage is generated here, while Postgres is still up (the EXIT trap tears

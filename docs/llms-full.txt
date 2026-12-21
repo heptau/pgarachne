@@ -1365,9 +1365,9 @@ re-created, its old passkeys stop working instead of being inherited.
 
 Endpoint | Auth | Purpose
 
-`POST …/passkey/register/options` | HTTP Basic only | Start enrolling; returns `{challenge_id, publicKey}` for `navigator.credentials.create()`.
+`POST …/passkey/register/options` | HTTP Basic, enrollment token or step-up — never a bearer token | Start enrolling; returns `{challenge_id, publicKey}` for `navigator.credentials.create()`. With step-up the body is `{"step_up": {challenge_id, credential}}`.
 
-`POST …/passkey/register` | HTTP Basic only | Body `{challenge_id, device_name?, credential}`; stores the key. `201`.
+`POST …/passkey/register` | the same proof as `register/options` | Body `{challenge_id, device_name?, credential}`; stores the key. `201`.
 
 `POST …/passkey/login/options` | none | Start a discoverable login; returns `{challenge_id, publicKey}` for `navigator.credentials.get()`.
 
@@ -1377,10 +1377,14 @@ Endpoint | Auth | Purpose
 
 `DELETE …/passkey/credentials/{credential_id}` | any | Remove one of the caller's own passkeys; another role's key yields `404`.
 
-Why registration needs the password. If a bearer token could enrol a passkey, anyone who
+How registration is authorised. If a bearer token could enrol a passkey, anyone who
 stole a session JWT (or a long-lived API token) could add their own authenticator and keep access
-forever. Enrolment therefore requires fresh HTTP Basic credentials. Binary fields in the JSON are
-Base64URL, as the WebAuthn JSON format specifies.
+forever. Registration therefore accepts exactly three proofs, and never a JWT or API token:
+fresh HTTP Basic credentials, a one-time enrollment token
+(`Authorization: Enrollment pke_…`), or a step-up assertion of a passkey the
+role already has. The last two work for roles whose password is blocked
+(see below). Both requests of a registration must use the same kind of proof.
+Binary fields in the JSON are Base64URL, as the WebAuthn JSON format specifies.
 
 ### Browser example
 
@@ -1417,6 +1421,146 @@ Registration is analogous with `navigator.credentials.create()` (decode `challen
 In modern browsers `PublicKeyCredential.parseCreationOptionsFromJSON()` and
 `.toJSON()` do the encoding for you.
 
+### Registering without a password
+
+#### Enrollment tokens (first passkey, recovery)
+
+An administrator issues a one-time token for a role. The user then registers a passkey with it and
+never needs a password. Only members of `pgarachne_admin` (like for
+`add_api_token`) can issue or revoke tokens:
+
+```
+SELECT pgarachne.passkey_enrollment_issue('alice');                       -- valid 24 hours
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours');            -- custom lifetime (5 minutes – 7 days)
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours', true);      -- recovery: replaces all existing passkeys
+SELECT pgarachne.passkey_enrollment_revoke('alice');                      -- cancel an unused token
+```
+
+The function returns the token once (`pke_` + 64 hex characters); only its SHA-256 hash is stored.
+Hand it to the user as a link such as `https://app.example.com/enroll#pke_…` — the part after
+`#` is never sent to a server, so it stays out of access logs. Your page reads it from
+`location.hash` and sends `Authorization: Enrollment <token>` with both
+`register/options` and `register`.
+
+- The token works once: `register` consumes it before verifying the passkey, so a
+failed attempt burns it and you issue a new one.
+
+- A role has at most one active token; issuing a new one invalidates the previous one.
+
+- An unknown, expired, used or malformed token always gets the same `401` and counts against
+the login rate limits.
+
+- With `revoke_existing` (third argument `true`) the role's old passkeys are
+deleted together with the new registration — use it when the user lost every device.
+
+- The token is accepted by the `passkey/register*` endpoints only — never for JSON-RPC, MCP,
+`/token` or anything else.
+
+#### Adding another passkey (step-up)
+
+A user who still has a passkey can add another one (new phone, backup key) without an administrator: the
+existing passkey signs a fresh login challenge, and that assertion — not a JWT — authorises the new
+registration. No `Authorization` header is sent.
+
+```
+// 1. Sign in with the existing passkey, exactly as in the example above — but do not
+//    exchange it for a token; keep the {challenge_id, credential} body you would POST to /login.
+const stepUp = {challenge_id: o.challenge_id, credential: /* serialised assertion */};
+
+// 2. Ask for registration options, presenting the assertion.
+const r = await (await fetch(base + '/register/options', {
+  method: 'POST', body: JSON.stringify({step_up: stepUp}),
+})).json();
+
+// 3. Create the new passkey and finish; again without an Authorization header.
+//    (decode r.publicKey as in the sign-in example, navigator.credentials.create(), then)
+await fetch(base + '/register', {method: 'POST', body: JSON.stringify({
+  challenge_id: r.challenge_id, device_name: 'Backup key', credential: /* serialised attestation */,
+})});
+```
+
+The assertion is verified like a login (single-use challenge, signature counter, rate limit); the
+challenge returned by `register/options` is bound to that role and works once.
+
+### Passkey-only roles: blocking the password
+
+PgArachne never removes a role's password — it belongs to PostgreSQL, and a passkey is only another way to
+obtain the same JWT. To make a role passkey-only, block the password in PostgreSQL. The two kinds of
+login reach the database differently, which is why this works:
+
+- Password (`/token`, HTTP Basic on any endpoint, `psql`): a connection to
+PostgreSQL as the role — its password and `pg_hba.conf` rules apply.
+
+- Passkey: the gateway verifies the passkey itself, then connects as its service role and
+runs `SET LOCAL ROLE` — the role never logs in to PostgreSQL, so blocking its login does not
+affect passkeys.
+
+#### Variant A — `pg_hba.conf` (self-managed PostgreSQL)
+
+```
+CREATE ROLE passkey_only NOLOGIN;
+GRANT passkey_only TO alice;                -- one user, or a whole group role (membership is inherited)
+```
+
+```
+# pg_hba.conf — the first matching line wins, so these go above your other lines
+host  all  pgarachne        10.0.0.5/32  scram-sha-256   # the gateway's service role (your usual line)
+host  all  +passkey_only    all          reject          # "all" covers IPv4 and IPv6
+local all  +passkey_only                 reject
+```
+
+The service-role line must come first. The gateway's role (`pgarachne`) is granted
+every user role it impersonates, so it is an indirect member of `passkey_only` too, and
+`+passkey_only` would lock the gateway out. After editing the file run
+`SELECT pg_reload_conf();`; later `GRANT`/`REVOKE` of the group needs no reload.
+
+#### Variant B — remove the password (managed PostgreSQL)
+
+Where `pg_hba.conf` cannot be edited (RDS, Cloud SQL, Azure…):
+
+```
+ALTER ROLE alice PASSWORD NULL;   -- the role keeps LOGIN, which passkeys require
+```
+
+#### Putting it together
+
+```
+CREATE ROLE alice LOGIN;                       -- no password
+GRANT alice TO pgarachne;                      -- the gateway may SET ROLE to alice
+GRANT passkey_only TO alice;                   -- variant A
+SELECT pgarachne.passkey_enrollment_issue('alice');   -- send the link to alice
+```
+
+Attempt | Result
+
+`psql -U alice …` | rejected by PostgreSQL
+
+`POST …/token` with alice's password | `401`, no JWT
+
+HTTP Basic on `/jsonrpc`, `/mcp`, … | `401`
+
+Passkey login → JWT → `/jsonrpc` | works
+
+Registering a passkey (token or step-up) | works
+
+Things to know:
+
+- API tokens are not blocked. They use the same service-role connection and
+`SET ROLE` as passkeys. Do not issue them to a passkey-only role, and delete existing ones
+(`pgarachne.api_tokens`).
+
+- JWTs obtained with the password before you blocked it stay valid until they expire
+(`JWT_EXPIRY_HOURS`, 8 by default).
+
+- Registering a passkey first, then blocking the password, is the safe order for an existing user;
+new users never need a password at all.
+
+- Encourage users to register at least two passkeys (for example phone and security key).
+If all are lost, issue a recovery token with `revoke_existing`.
+
+- Listing and deleting one's own passkeys (`…/passkey/credentials`) works with any valid login,
+so a passkey session can remove the user's other passkeys.
+
 ### Security notes
 
 - Challenges are stored in PostgreSQL (an unlogged table), are single-use — deleted when
@@ -1424,6 +1568,9 @@ presented, even if verification then fails — and expire after `WEBAUTHN_CHALLE
 Expired rows are swept on every write; unauthenticated login challenges are capped.
 
 - User verification (biometric / PIN) and discoverable credentials are required.
+
+- Enrollment tokens are random, stored only as SHA-256 hashes, single-use, short-lived and bound to one
+role; step-up challenges are bound to the role of the passkey that signed them and work once.
 
 - A signature counter that goes backwards (for authenticators that use one) is treated as a cloned
 key and refused. Synced passkeys always report `0` and are not affected.

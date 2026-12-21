@@ -37,18 +37,22 @@ WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
 	<table class="config-table">
 		<thead><tr><th>Endpunkt</th><th>Authentifizierung</th><th>Zweck</th></tr></thead>
 		<tbody>
-			<tr><td><code>POST …/passkey/register/options</code></td><td>nur HTTP Basic</td><td>Startet die Registrierung; liefert <code>{challenge_id, publicKey}</code> für <code>navigator.credentials.create()</code>.</td></tr>
-			<tr><td><code>POST …/passkey/register</code></td><td>nur HTTP Basic</td><td>Body <code>{challenge_id, device_name?, credential}</code>; speichert den Schlüssel. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>HTTP Basic, Registrierungs-Token oder Step-up — niemals ein Bearer-Token</td><td>Startet die Registrierung; liefert <code>{challenge_id, publicKey}</code> für <code>navigator.credentials.create()</code>. Bei Step-up lautet der Body <code>{"step_up": {challenge_id, credential}}</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>derselbe Nachweis wie bei <code>register/options</code></td><td>Body <code>{challenge_id, device_name?, credential}</code>; speichert den Schlüssel. <code>201</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login/options</code></td><td>keine</td><td>Startet eine Discoverable-Anmeldung; liefert <code>{challenge_id, publicKey}</code> für <code>navigator.credentials.get()</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login</code></td><td>keine</td><td>Body <code>{challenge_id, credential}</code>; liefert das Sitzungs-JWT.</td></tr>
 			<tr><td><code>GET …/passkey/credentials</code></td><td>beliebig</td><td>Die Passkeys des Aufrufers (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — niemals Schlüsselmaterial.</td></tr>
 			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>beliebig</td><td>Entfernt einen der eigenen Passkeys des Aufrufers; der Schlüssel einer anderen Rolle ergibt <code>404</code>.</td></tr>
 		</tbody>
 	</table>
-	<p><strong>Warum die Registrierung das Passwort benötigt.</strong> Könnte ein Bearer-Token einen Passkey registrieren, könnte jeder,
+	<p><strong>Wie die Registrierung autorisiert wird.</strong> Könnte ein Bearer-Token einen Passkey registrieren, könnte jeder,
 		der ein Sitzungs-JWT (oder ein langlebiges API-Token) gestohlen hat, seinen eigenen Authentikator hinzufügen und
-		dauerhaft Zugriff behalten. Die Registrierung erfordert daher frische HTTP-Basic-Zugangsdaten. Binäre Felder im JSON sind
-		Base64URL, wie es das WebAuthn-JSON-Format vorgibt.</p>
+		dauerhaft Zugriff behalten. Die Registrierung akzeptiert daher genau drei Nachweise, niemals ein JWT oder API-Token:
+		frische <strong>HTTP-Basic</strong>-Zugangsdaten, einen einmaligen <strong>Registrierungs-Token</strong>
+		(<code>Authorization: Enrollment pke_…</code>) oder eine <strong>Step-up</strong>-Assertion eines Passkeys, den die
+		Rolle bereits besitzt. Die letzten beiden funktionieren auch für Rollen mit gesperrtem Passwort
+		(<a href="#passkey-only">siehe unten</a>). Beide Requests einer Registrierung müssen dieselbe Art von Nachweis verwenden.
+		Binäre Felder im JSON sind Base64URL, wie es das WebAuthn-JSON-Format vorgibt.</p>
 
 	<h3>Browser-Beispiel</h3>
 <pre><code>const b64 = {
@@ -81,12 +85,91 @@ const {token} = await res.json();   // use as "Authorization: Bearer " + token</
 		In modernen Browsern übernehmen <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> und
 		<code>.toJSON()</code> die Kodierung für Sie.</p>
 
+	<h3 id="enrollment">Registrieren ohne Passwort</h3>
+	<h4>Registrierungs-Token (erster Passkey, Wiederherstellung)</h4>
+	<p>Ein Administrator stellt für eine Rolle einen einmaligen Token aus. Der Benutzer registriert damit einen Passkey und braucht nie ein Passwort. Nur Mitglieder von <code>pgarachne_admin</code> (wie bei <code>add_api_token</code>) können Token ausstellen oder widerrufen:</p>
+<pre><code>SELECT pgarachne.passkey_enrollment_issue('alice');                       -- 24 Stunden gültig
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours');            -- eigene Gültigkeit (5 Minuten – 7 Tage)
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours', true);      -- Wiederherstellung: ersetzt alle vorhandenen Passkeys
+SELECT pgarachne.passkey_enrollment_revoke('alice');                      -- einen unbenutzten Token widerrufen</code></pre>
+	<p>Die Funktion gibt den Token einmalig zurück (<code>pke_</code> + 64 Hexzeichen); gespeichert wird nur sein SHA-256-Hash. Geben Sie ihn dem Benutzer als Link weiter, etwa <code>https://app.example.com/enroll#pke_…</code> — der Teil nach <code>#</code> wird nie an einen Server gesendet und bleibt so aus Zugriffslogs heraus. Ihre Seite liest ihn aus <code>location.hash</code> und sendet <code>Authorization: Enrollment &lt;token&gt;</code> bei <code>register/options</code> und bei <code>register</code>.</p>
+	<ul>
+		<li>Der Token funktioniert <strong>einmal</strong>: <code>register</code> verbraucht ihn vor der Prüfung des Passkeys, ein fehlgeschlagener Versuch macht ihn also unbrauchbar und Sie stellen einen neuen aus.</li>
+		<li>Eine Rolle hat höchstens einen aktiven Token; ein neu ausgestellter macht den vorherigen ungültig.</li>
+		<li>Ein unbekannter, abgelaufener, benutzter oder fehlerhafter Token erhält immer dasselbe <code>401</code> und zählt auf die Login-Rate-Limits.</li>
+		<li>Mit <code>revoke_existing</code> (dritter Parameter <code>true</code>) werden die alten Passkeys der Rolle zusammen mit der neuen Registrierung gelöscht — nutzen Sie das, wenn der Benutzer alle Geräte verloren hat.</li>
+		<li>Der Token wird nur von den <code>passkey/register*</code>-Endpunkten akzeptiert — niemals für JSON-RPC, MCP, <code>/token</code> oder sonst etwas.</li>
+	</ul>
+
+	<h4>Einen weiteren Passkey hinzufügen (Step-up)</h4>
+	<p>Ein Benutzer, der noch einen Passkey hat, kann ohne Administrator einen weiteren hinzufügen (neues Handy, Backup-Schlüssel): Der vorhandene Passkey signiert eine frische Login-Challenge, und diese Assertion — kein JWT — autorisiert die neue Registrierung. Es wird kein <code>Authorization</code>-Header gesendet.</p>
+<pre><code>// 1. Mit dem vorhandenen Passkey anmelden, genau wie im Beispiel oben — aber nicht gegen einen Token
+//    tauschen; den {challenge_id, credential}-Body behalten, den Sie an /login senden würden.
+const stepUp = {challenge_id: o.challenge_id, credential: /* serialisierte Assertion */};
+
+// 2. Registrierungsoptionen anfordern und die Assertion vorlegen.
+const r = await (await fetch(base + '/register/options', {
+  method: 'POST', body: JSON.stringify({step_up: stepUp}),
+})).json();
+
+// 3. Den neuen Passkey erstellen und abschließen; wieder ohne Authorization-Header.
+//    (r.publicKey wie im Anmeldebeispiel dekodieren, navigator.credentials.create(), dann)
+await fetch(base + '/register', {method: 'POST', body: JSON.stringify({
+  challenge_id: r.challenge_id, device_name: 'Backup key', credential: /* serialisierte Attestation */,
+})});</code></pre>
+	<p>Die Assertion wird wie ein Login geprüft (einmalige Challenge, Signaturzähler, Rate-Limit); die von <code>register/options</code> zurückgegebene Challenge ist an diese Rolle gebunden und funktioniert einmal.</p>
+
+	<h3 id="passkey-only">Nur-Passkey-Rollen: das Passwort sperren</h3>
+	<p>PgArachne entfernt das Passwort einer Rolle nie — es gehört PostgreSQL, und ein Passkey ist nur ein weiterer Weg zum selben JWT. Um eine Rolle auf Passkey-only umzustellen, sperren Sie das Passwort in PostgreSQL. Beide Anmeldearten erreichen die Datenbank unterschiedlich, deshalb funktioniert das:</p>
+	<ul>
+		<li><strong>Passwort</strong> (<code>/token</code>, HTTP Basic an jedem Endpunkt, <code>psql</code>): eine Verbindung zu PostgreSQL <em>als die Rolle</em> — ihr Passwort und die <code>pg_hba.conf</code>-Regeln gelten.</li>
+		<li><strong>Passkey</strong>: Das Gateway prüft den Passkey selbst, verbindet sich dann als seine Service-Rolle und führt <code>SET LOCAL ROLE</code> aus — die Rolle meldet sich nie bei PostgreSQL an, das Sperren ihres Logins betrifft Passkeys also nicht.</li>
+	</ul>
+
+	<h4>Variante A — <code>pg_hba.conf</code> (selbst verwaltetes PostgreSQL)</h4>
+<pre><code>CREATE ROLE passkey_only NOLOGIN;
+GRANT passkey_only TO alice;                -- ein Benutzer oder eine ganze Gruppenrolle (Mitgliedschaft wird vererbt)</code></pre>
+<pre><code># pg_hba.conf — die erste passende Zeile gewinnt, daher gehören diese über Ihre anderen Zeilen
+host  all  pgarachne        10.0.0.5/32  scram-sha-256   # die Service-Rolle des Gateways (Ihre übliche Zeile)
+host  all  +passkey_only    all          reject          # „all“ deckt IPv4 und IPv6 ab
+local all  +passkey_only                 reject</code></pre>
+	<p><strong>Die Zeile der Service-Rolle muss zuerst stehen.</strong> Die Rolle des Gateways (<code>pgarachne</code>) hat jede Benutzerrolle, die sie impersoniert, zugewiesen bekommen und ist damit indirekt auch Mitglied von <code>passkey_only</code>; <code>+passkey_only</code> würde das Gateway aussperren. Führen Sie nach dem Bearbeiten der Datei <code>SELECT pg_reload_conf();</code> aus; spätere <code>GRANT</code>/<code>REVOKE</code> der Gruppe brauchen kein Reload.</p>
+
+	<h4>Variante B — Passwort entfernen (verwaltetes PostgreSQL)</h4>
+	<p>Wo <code>pg_hba.conf</code> nicht bearbeitet werden kann (RDS, Cloud SQL, Azure…):</p>
+<pre><code>ALTER ROLE alice PASSWORD NULL;   -- die Rolle behält LOGIN, das Passkeys voraussetzen</code></pre>
+
+	<h4>Alles zusammen</h4>
+<pre><code>CREATE ROLE alice LOGIN;                       -- kein Passwort
+GRANT alice TO pgarachne;                      -- das Gateway darf per SET ROLE zu alice wechseln
+GRANT passkey_only TO alice;                   -- Variante A
+SELECT pgarachne.passkey_enrollment_issue('alice');   -- den Link an alice senden</code></pre>
+	<table class="config-table">
+		<thead><tr><th>Versuch</th><th>Ergebnis</th></tr></thead>
+		<tbody>
+			<tr><td><code>psql -U alice …</code></td><td>von PostgreSQL abgelehnt</td></tr>
+			<tr><td><code>POST …/token</code> mit dem Passwort von alice</td><td><code>401</code>, kein JWT</td></tr>
+			<tr><td>HTTP Basic an <code>/jsonrpc</code>, <code>/mcp</code>, …</td><td><code>401</code></td></tr>
+			<tr><td>Passkey-Login → JWT → <code>/jsonrpc</code></td><td>funktioniert</td></tr>
+			<tr><td>Einen Passkey registrieren (Token oder Step-up)</td><td>funktioniert</td></tr>
+		</tbody>
+	</table>
+	<p>Wichtig zu wissen:</p>
+	<ul>
+		<li><strong>API-Token werden nicht gesperrt.</strong> Sie nutzen dieselbe Service-Rollen-Verbindung und <code>SET ROLE</code> wie Passkeys. Stellen Sie sie nicht für eine Nur-Passkey-Rolle aus und löschen Sie vorhandene (<code>pgarachne.api_tokens</code>).</li>
+		<li>JWTs, die vor dem Sperren per Passwort erlangt wurden, bleiben bis zu ihrem Ablauf gültig (<code>JWT_EXPIRY_HOURS</code>, standardmäßig 8).</li>
+		<li>Bei einem bestehenden Benutzer ist die sichere Reihenfolge: erst einen Passkey registrieren, dann das Passwort sperren; neue Benutzer brauchen gar kein Passwort.</li>
+		<li>Ermutigen Sie Benutzer, mindestens zwei Passkeys zu registrieren (zum Beispiel Handy und Sicherheitsschlüssel). Sind alle verloren, stellen Sie einen Wiederherstellungs-Token mit <code>revoke_existing</code> aus.</li>
+		<li>Das Auflisten und Löschen der eigenen Passkeys (<code>…/passkey/credentials</code>) funktioniert mit jeder gültigen Anmeldung, daher kann eine Passkey-Sitzung die anderen Passkeys des Benutzers entfernen.</li>
+	</ul>
+
 	<h3>Sicherheitshinweise</h3>
 	<ul>
 		<li>Challenges werden in PostgreSQL gespeichert (in einer Unlogged-Tabelle), sind <strong>einmalig verwendbar</strong> — sie werden
 			beim Vorlegen gelöscht, auch wenn die Verifizierung danach fehlschlägt — und laufen nach <code>WEBAUTHN_CHALLENGE_TTL</code> ab.
 			Abgelaufene Zeilen werden bei jedem Schreibvorgang entfernt; nicht authentifizierte Login-Challenges sind begrenzt.</li>
 		<li>Benutzerverifizierung (Biometrie / PIN) und Discoverable Credentials sind erforderlich.</li>
+		<li>Registrierungs-Token sind zufällig, werden nur als SHA-256-Hashes gespeichert, sind einmalig, kurzlebig und an eine Rolle gebunden; Step-up-Challenges sind an die Rolle des Passkeys gebunden, der sie signiert hat, und funktionieren einmal.</li>
 		<li>Ein Signaturzähler, der rückwärts läuft (bei Authentikatoren, die einen verwenden), wird als geklonter
 			Schlüssel behandelt und abgelehnt. Synchronisierte Passkeys melden immer <code>0</code> und sind nicht betroffen.</li>
 		<li>Nicht authentifizierte Anmeldeversuche zählen auf <code>LOGIN_RATE_LIMIT_PER_IP</code>; Fehlschläge liefern ein

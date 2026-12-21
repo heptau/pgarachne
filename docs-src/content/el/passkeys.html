@@ -30,15 +30,15 @@ WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
 	<table class="config-table">
 		<thead><tr><th>Endpoint</th><th>Πιστοποίηση</th><th>Σκοπός</th></tr></thead>
 		<tbody>
-			<tr><td><code>POST …/passkey/register/options</code></td><td>Μόνο HTTP Basic</td><td>Έναρξη εγγραφής· επιστρέφει <code>{challenge_id, publicKey}</code> για το <code>navigator.credentials.create()</code>.</td></tr>
-			<tr><td><code>POST …/passkey/register</code></td><td>Μόνο HTTP Basic</td><td>Σώμα <code>{challenge_id, device_name?, credential}</code>· αποθηκεύει το κλειδί. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>HTTP Basic, token εγγραφής ή step-up — ποτέ bearer token</td><td>Έναρξη εγγραφής· επιστρέφει <code>{challenge_id, publicKey}</code> για το <code>navigator.credentials.create()</code>. Με step-up το σώμα είναι <code>{"step_up": {challenge_id, credential}}</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>η ίδια απόδειξη με το <code>register/options</code></td><td>Σώμα <code>{challenge_id, device_name?, credential}</code>· αποθηκεύει το κλειδί. <code>201</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login/options</code></td><td>καμία</td><td>Έναρξη σύνδεσης με discoverable credential· επιστρέφει <code>{challenge_id, publicKey}</code> για το <code>navigator.credentials.get()</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login</code></td><td>καμία</td><td>Σώμα <code>{challenge_id, credential}</code>· επιστρέφει το JWT συνεδρίας.</td></tr>
 			<tr><td><code>GET …/passkey/credentials</code></td><td>οποιαδήποτε</td><td>Τα passkeys του καλούντος (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — ποτέ υλικό κλειδιού.</td></tr>
 			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>οποιαδήποτε</td><td>Αφαίρεση ενός από τα δικά του passkeys του καλούντος· το κλειδί άλλου ρόλου δίνει <code>404</code>.</td></tr>
 		</tbody>
 	</table>
-	<p><strong>Γιατί η εγγραφή απαιτεί τον κωδικό πρόσβασης.</strong> Αν ένα bearer token μπορούσε να εγγράψει passkey, όποιος έκλεβε ένα JWT συνεδρίας (ή ένα μακράς διάρκειας API token) θα μπορούσε να προσθέσει τον δικό του authenticator και να διατηρήσει πρόσβαση για πάντα. Η εγγραφή απαιτεί επομένως φρέσκα διαπιστευτήρια HTTP Basic. Τα δυαδικά πεδία στο JSON είναι Base64URL, όπως ορίζει η μορφή JSON του WebAuthn.</p>
+	<p><strong>Πώς εξουσιοδοτείται η εγγραφή.</strong> Αν ένα bearer token μπορούσε να εγγράψει passkey, όποιος έκλεβε ένα JWT συνεδρίας (ή ένα μακράς διάρκειας API token) θα μπορούσε να προσθέσει τον δικό του authenticator και να διατηρήσει πρόσβαση για πάντα. Γι' αυτό η εγγραφή δέχεται ακριβώς τρεις αποδείξεις, και ποτέ JWT ή API token: φρέσκα διαπιστευτήρια <strong>HTTP Basic</strong>, ένα <strong>token εγγραφής</strong> μίας χρήσης (<code>Authorization: Enrollment pke_…</code>) ή μια βεβαίωση <strong>step-up</strong> από passkey που ο ρόλος έχει ήδη. Οι δύο τελευταίες λειτουργούν για ρόλους με αποκλεισμένο κωδικό πρόσβασης (<a href="#passkey-only">δείτε παρακάτω</a>). Και τα δύο requests μιας εγγραφής πρέπει να χρησιμοποιούν το ίδιο είδος απόδειξης. Τα δυαδικά πεδία στο JSON είναι Base64URL, όπως ορίζει η μορφή JSON του WebAuthn.</p>
 
 	<h3>Παράδειγμα browser</h3>
 <pre><code>const b64 = {
@@ -67,10 +67,116 @@ const res = await fetch(base + '/login', {method: 'POST', body: JSON.stringify({
 const {token} = await res.json();   // χρήση ως "Authorization: Bearer " + token</code></pre>
 	<p>Η εγγραφή είναι ανάλογη με το <code>navigator.credentials.create()</code> (αποκωδικοποιήστε τα <code>challenge</code>, <code>user.id</code> και κάθε <code>excludeCredentials[].id</code>· στείλτε <code>attestationObject</code> και <code>clientDataJSON</code>). Στους σύγχρονους browsers τα <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> και <code>.toJSON()</code> κάνουν την κωδικοποίηση για εσάς.</p>
 
+	<h3 id="enrollment">Εγγραφή χωρίς κωδικό πρόσβασης</h3>
+	<h4>Tokens εγγραφής (πρώτο passkey, ανάκτηση)</h4>
+	<p>Ένας διαχειριστής εκδίδει ένα token μίας χρήσης για έναν ρόλο. Ο χρήστης εγγράφει με αυτό ένα passkey και
+		δεν χρειάζεται ποτέ κωδικό πρόσβασης. Μόνο τα μέλη του <code>pgarachne_admin</code> (όπως και για το
+		<code>add_api_token</code>) μπορούν να εκδίδουν ή να ανακαλούν tokens:</p>
+<pre><code>SELECT pgarachne.passkey_enrollment_issue('alice');                       -- ισχύει 24 ώρες
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours');            -- προσαρμοσμένη διάρκεια (5 λεπτά – 7 ημέρες)
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours', true);      -- ανάκτηση: αντικαθιστά όλα τα υπάρχοντα passkeys
+SELECT pgarachne.passkey_enrollment_revoke('alice');                      -- ακυρώνει ένα αχρησιμοποίητο token</code></pre>
+	<p>Η συνάρτηση επιστρέφει το token μία φορά (<code>pke_</code> + 64 δεκαεξαδικοί χαρακτήρες)· αποθηκεύεται μόνο το hash SHA-256 του.
+		Δώστε το στον χρήστη ως σύνδεσμο της μορφής <code>https://app.example.com/enroll#pke_…</code> — το τμήμα μετά το
+		<code>#</code> δεν στέλνεται ποτέ σε server, οπότε μένει εκτός των access logs. Η σελίδα σας το διαβάζει από το
+		<code>location.hash</code> και στέλνει <code>Authorization: Enrollment &lt;token&gt;</code> και στο
+		<code>register/options</code> και στο <code>register</code>.</p>
+	<ul>
+		<li>Το token λειτουργεί <strong>μία φορά</strong>: το <code>register</code> το καταναλώνει πριν επαληθεύσει το passkey, οπότε
+			μια αποτυχημένη προσπάθεια το «καίει» και εκδίδετε νέο.</li>
+		<li>Ένας ρόλος έχει το πολύ ένα ενεργό token· η έκδοση νέου ακυρώνει το προηγούμενο.</li>
+		<li>Ένα άγνωστο, ληγμένο, χρησιμοποιημένο ή κακοσχηματισμένο token λαμβάνει πάντα το ίδιο <code>401</code> και προσμετράται στα
+			όρια ρυθμού σύνδεσης.</li>
+		<li>Με το <code>revoke_existing</code> (τρίτο όρισμα <code>true</code>) τα παλιά passkeys του ρόλου
+			διαγράφονται μαζί με τη νέα εγγραφή — χρησιμοποιήστε το όταν ο χρήστης έχασε όλες τις συσκευές του.</li>
+		<li>Το token γίνεται δεκτό μόνο από τα endpoints <code>passkey/register*</code> — ποτέ για JSON-RPC, MCP,
+			<code>/token</code> ή οτιδήποτε άλλο.</li>
+	</ul>
+
+	<h4>Προσθήκη ακόμη ενός passkey (step-up)</h4>
+	<p>Ένας χρήστης που έχει ακόμη ένα passkey μπορεί να προσθέσει άλλο (νέο κινητό, εφεδρικό κλειδί) χωρίς διαχειριστή:
+		το υπάρχον passkey υπογράφει ένα νέο challenge σύνδεσης, και αυτή η βεβαίωση (assertion) — όχι ένα JWT — εξουσιοδοτεί τη νέα
+		εγγραφή. Δεν στέλνεται header <code>Authorization</code>.</p>
+<pre><code>// 1. Συνδεθείτε με το υπάρχον passkey, ακριβώς όπως στο παράδειγμα παραπάνω — αλλά μην το ανταλλάξετε
+//    με token· κρατήστε το σώμα {challenge_id, credential} που θα στέλνατε με POST στο /login.
+const stepUp = {challenge_id: o.challenge_id, credential: /* σειριοποιημένη βεβαίωση */};
+
+// 2. Ζητήστε τις επιλογές εγγραφής, παρουσιάζοντας τη βεβαίωση.
+const r = await (await fetch(base + '/register/options', {
+  method: 'POST', body: JSON.stringify({step_up: stepUp}),
+})).json();
+
+// 3. Δημιουργήστε το νέο passkey και ολοκληρώστε· πάλι χωρίς header Authorization.
+//    (αποκωδικοποιήστε το r.publicKey όπως στο παράδειγμα σύνδεσης, navigator.credentials.create(), και μετά)
+await fetch(base + '/register', {method: 'POST', body: JSON.stringify({
+  challenge_id: r.challenge_id, device_name: 'Backup key', credential: /* σειριοποιημένη attestation */,
+})});</code></pre>
+	<p>Η βεβαίωση επαληθεύεται όπως μια σύνδεση (challenge μίας χρήσης, μετρητής υπογραφής, όριο ρυθμού)· το
+		challenge που επιστρέφει το <code>register/options</code> δεσμεύεται σε αυτόν τον ρόλο και λειτουργεί μία φορά.</p>
+
+	<h3 id="passkey-only">Ρόλοι μόνο με passkey: αποκλεισμός του κωδικού πρόσβασης</h3>
+	<p>Το PgArachne δεν αφαιρεί ποτέ τον κωδικό πρόσβασης ενός ρόλου — ανήκει στην PostgreSQL, και ένα passkey είναι απλώς άλλος τρόπος
+		απόκτησης του ίδιου JWT. Για να γίνει ένας ρόλος μόνο με passkey, αποκλείστε τον κωδικό πρόσβασης στην PostgreSQL. Τα δύο είδη
+		σύνδεσης φτάνουν στη βάση δεδομένων με διαφορετικό τρόπο, και γι' αυτό λειτουργεί:</p>
+	<ul>
+		<li><strong>Κωδικός πρόσβασης</strong> (<code>/token</code>, HTTP Basic σε οποιοδήποτε endpoint, <code>psql</code>): σύνδεση στην
+			PostgreSQL <em>ως ο ρόλος</em> — ισχύουν ο κωδικός του και οι κανόνες του <code>pg_hba.conf</code>.</li>
+		<li><strong>Passkey</strong>: το gateway επαληθεύει το ίδιο το passkey, μετά συνδέεται με τον ρόλο υπηρεσίας του και
+			εκτελεί <code>SET LOCAL ROLE</code> — ο ρόλος δεν συνδέεται ποτέ στην PostgreSQL, οπότε ο αποκλεισμός της σύνδεσής του
+			δεν επηρεάζει τα passkeys.</li>
+	</ul>
+
+	<h4>Παραλλαγή A — <code>pg_hba.conf</code> (PostgreSQL που διαχειρίζεστε μόνοι σας)</h4>
+<pre><code>CREATE ROLE passkey_only NOLOGIN;
+GRANT passkey_only TO alice;                -- ένας χρήστης, ή ολόκληρος ρόλος-ομάδα (η συμμετοχή κληρονομείται)</code></pre>
+<pre><code># pg_hba.conf — κερδίζει η πρώτη γραμμή που ταιριάζει, γι' αυτό αυτές μπαίνουν πάνω από τις υπόλοιπες γραμμές σας
+host  all  pgarachne        10.0.0.5/32  scram-sha-256   # ο ρόλος υπηρεσίας του gateway (η συνηθισμένη γραμμή σας)
+host  all  +passkey_only    all          reject          # το "all" καλύπτει IPv4 και IPv6
+local all  +passkey_only                 reject</code></pre>
+	<p><strong>Η γραμμή του ρόλου υπηρεσίας πρέπει να μπαίνει πρώτη.</strong> Ο ρόλος του gateway (<code>pgarachne</code>) έχει λάβει
+		κάθε ρόλο χρήστη που υποδύεται, άρα είναι έμμεσα μέλος και του <code>passkey_only</code>, και το
+		<code>+passkey_only</code> θα απέκλειε το ίδιο το gateway. Μετά την επεξεργασία του αρχείου εκτελέστε
+		<code>SELECT pg_reload_conf();</code>· τα μεταγενέστερα <code>GRANT</code>/<code>REVOKE</code> της ομάδας δεν χρειάζονται επαναφόρτωση.</p>
+
+	<h4>Παραλλαγή B — αφαίρεση του κωδικού πρόσβασης (διαχειριζόμενη PostgreSQL)</h4>
+	<p>Όπου το <code>pg_hba.conf</code> δεν μπορεί να επεξεργαστεί (RDS, Cloud SQL, Azure…):</p>
+<pre><code>ALTER ROLE alice PASSWORD NULL;   -- ο ρόλος κρατά το LOGIN, που απαιτούν τα passkeys</code></pre>
+
+	<h4>Όλα μαζί</h4>
+<pre><code>CREATE ROLE alice LOGIN;                       -- χωρίς κωδικό πρόσβασης
+GRANT alice TO pgarachne;                      -- το gateway μπορεί να κάνει SET ROLE στον alice
+GRANT passkey_only TO alice;                   -- παραλλαγή A
+SELECT pgarachne.passkey_enrollment_issue('alice');   -- στείλτε τον σύνδεσμο στην alice</code></pre>
+	<table class="config-table">
+		<thead><tr><th>Προσπάθεια</th><th>Αποτέλεσμα</th></tr></thead>
+		<tbody>
+			<tr><td><code>psql -U alice …</code></td><td>απορρίπτεται από την PostgreSQL</td></tr>
+			<tr><td><code>POST …/token</code> με τον κωδικό της alice</td><td><code>401</code>, χωρίς JWT</td></tr>
+			<tr><td>HTTP Basic στα <code>/jsonrpc</code>, <code>/mcp</code>, …</td><td><code>401</code></td></tr>
+			<tr><td>Σύνδεση με passkey → JWT → <code>/jsonrpc</code></td><td>λειτουργεί</td></tr>
+			<tr><td>Εγγραφή passkey (token ή step-up)</td><td>λειτουργεί</td></tr>
+		</tbody>
+	</table>
+	<p>Τι πρέπει να ξέρετε:</p>
+	<ul>
+		<li><strong>Τα API tokens δεν αποκλείονται.</strong> Χρησιμοποιούν την ίδια σύνδεση του ρόλου υπηρεσίας και το ίδιο
+			<code>SET ROLE</code> με τα passkeys. Μην τα εκδίδετε σε ρόλο μόνο με passkey και διαγράψτε τα υπάρχοντα
+			(<code>pgarachne.api_tokens</code>).</li>
+		<li>Τα JWT που ελήφθησαν με τον κωδικό πρόσβασης πριν τον αποκλείσετε παραμένουν έγκυρα μέχρι να λήξουν
+			(<code>JWT_EXPIRY_HOURS</code>, από προεπιλογή 8).</li>
+		<li>Η εγγραφή passkey πρώτα και ο αποκλεισμός του κωδικού μετά είναι η ασφαλής σειρά για υπάρχοντα χρήστη·
+			οι νέοι χρήστες δεν χρειάζονται ποτέ κωδικό πρόσβασης.</li>
+		<li>Ενθαρρύνετε τους χρήστες να εγγράψουν τουλάχιστον δύο passkeys (για παράδειγμα κινητό και κλειδί ασφαλείας).
+			Αν χαθούν όλα, εκδώστε token ανάκτησης με <code>revoke_existing</code>.</li>
+		<li>Η εμφάνιση και διαγραφή των δικών του passkeys (<code>…/passkey/credentials</code>) λειτουργεί με οποιαδήποτε έγκυρη σύνδεση,
+			οπότε μια συνεδρία με passkey μπορεί να αφαιρέσει τα υπόλοιπα passkeys του χρήστη.</li>
+	</ul>
+
 	<h3>Σημειώσεις ασφαλείας</h3>
 	<ul>
 		<li>Τα challenges αποθηκεύονται στην PostgreSQL (unlogged πίνακας), είναι <strong>μίας χρήσης</strong> — διαγράφονται μόλις παρουσιαστούν, ακόμη κι αν η επαλήθευση αποτύχει στη συνέχεια — και λήγουν μετά από <code>WEBAUTHN_CHALLENGE_TTL</code>. Οι ληγμένες γραμμές καθαρίζονται σε κάθε εγγραφή· τα challenges σύνδεσης χωρίς πιστοποίηση έχουν ανώτατο όριο.</li>
 		<li>Απαιτούνται επαλήθευση χρήστη (βιομετρικά / PIN) και discoverable credentials.</li>
+		<li>Τα tokens εγγραφής είναι τυχαία, αποθηκεύονται μόνο ως hashes SHA-256, είναι μίας χρήσης, μικρής διάρκειας και δεσμευμένα σε έναν ρόλο· τα challenges του step-up δεσμεύονται στον ρόλο του passkey που τα υπέγραψε και λειτουργούν μία φορά.</li>
 		<li>Ένας μετρητής υπογραφής που πηγαίνει προς τα πίσω (για authenticators που χρησιμοποιούν μετρητή) θεωρείται κλωνοποιημένο κλειδί και απορρίπτεται. Τα συγχρονισμένα passkeys αναφέρουν πάντα <code>0</code> και δεν επηρεάζονται.</li>
 		<li>Οι προσπάθειες σύνδεσης χωρίς πιστοποίηση προσμετρώνται στο <code>LOGIN_RATE_LIMIT_PER_IP</code>· οι αποτυχίες επιστρέφουν ομοιόμορφο <code>401</code>.</li>
 		<li>Τα passkeys είναι ανά βάση δεδομένων, αλλά το RP ID είναι ανά server, οπότε ένας browser μπορεί να προσφέρει passkey που εγγράφηκε για άλλη βάση· η ετικέτα εμφανίζει <code>role @ database</code>.</li>

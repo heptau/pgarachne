@@ -5,6 +5,10 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: postgres
+    volumes:
+      # Rejects password logins of members of pgarachne_passkey_only, so the
+      # passkey-only tests exercise a real pg_hba.conf (see the script).
+      - ./scripts/test-initdb-hba.sh:/docker-entrypoint-initdb.d/00-hba.sh:ro
     ports:
       # Empty host port -> Docker picks a random free one, so this never
       # collides with another project's Postgres container (e.g. one bound

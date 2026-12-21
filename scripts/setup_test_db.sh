@@ -60,12 +60,25 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_pk_expired') THEN
     CREATE ROLE pgarachne_pk_expired WITH LOGIN PASSWORD '${TEST_PASSWORD}' VALID UNTIL '2000-01-01';
   END IF;
+  -- Passkey-only roles: members of pgarachne_passkey_only are rejected by
+  -- pg_hba.conf in the Docker test container (scripts/test-initdb-hba.sh).
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_passkey_only') THEN
+    CREATE ROLE pgarachne_passkey_only NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_pk_nopass') THEN
+    CREATE ROLE pgarachne_pk_nopass LOGIN;  -- no password at all
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne_pk_locked') THEN
+    CREATE ROLE pgarachne_pk_locked WITH LOGIN PASSWORD '${TEST_PASSWORD}';
+  END IF;
 END
 \$\$;
 
 GRANT ${TEST_USER} TO ${PGARACHNE_USER};
 GRANT ${PGARACHNE_ADMIN_ROLE} TO ${PGARACHNE_USER};
-GRANT pgarachne_pk_user, pgarachne_pk_other, pgarachne_pk_nologin, pgarachne_pk_expired TO ${PGARACHNE_USER};
+GRANT pgarachne_pk_user, pgarachne_pk_other, pgarachne_pk_nologin, pgarachne_pk_expired,
+  pgarachne_pk_nopass, pgarachne_pk_locked TO ${PGARACHNE_USER};
+GRANT pgarachne_passkey_only TO pgarachne_pk_locked;
 SQL
 
 DB_EXISTS=$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_ADMIN_USER" -tAc "SELECT 1 FROM pg_database WHERE datname='${TEST_DB_NAME}'")
@@ -94,8 +107,8 @@ AS \$\$
   SELECT '"Hello World"'::json;
 \$\$;
 
-GRANT USAGE ON SCHEMA api TO ${TEST_USER};
-GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO ${TEST_USER};
+GRANT USAGE ON SCHEMA api TO ${TEST_USER}, pgarachne_pk_nopass, pgarachne_pk_locked;
+GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO ${TEST_USER}, pgarachne_pk_nopass, pgarachne_pk_locked;
 -- Grant EXECUTE on any seed functions (api.server_info) so the test user
 -- can call them via the gateway.
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA api TO ${TEST_USER};

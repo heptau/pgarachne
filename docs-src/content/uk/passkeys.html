@@ -37,18 +37,22 @@ WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
 	<table class="config-table">
 		<thead><tr><th>Ендпоінт</th><th>Автентифікація</th><th>Призначення</th></tr></thead>
 		<tbody>
-			<tr><td><code>POST …/passkey/register/options</code></td><td>лише HTTP Basic</td><td>Початок реєстрації; повертає <code>{challenge_id, publicKey}</code> для <code>navigator.credentials.create()</code>.</td></tr>
-			<tr><td><code>POST …/passkey/register</code></td><td>лише HTTP Basic</td><td>Тіло <code>{challenge_id, device_name?, credential}</code>; зберігає ключ. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>HTTP Basic, токен реєстрації або step-up — ніколи bearer-токен</td><td>Початок реєстрації; повертає <code>{challenge_id, publicKey}</code> для <code>navigator.credentials.create()</code>. Зі step-up тіло має вигляд <code>{"step_up": {challenge_id, credential}}</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>те саме підтвердження, що й для <code>register/options</code></td><td>Тіло <code>{challenge_id, device_name?, credential}</code>; зберігає ключ. <code>201</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login/options</code></td><td>немає</td><td>Початок входу з виявними (discoverable) обліковими даними; повертає <code>{challenge_id, publicKey}</code> для <code>navigator.credentials.get()</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login</code></td><td>немає</td><td>Тіло <code>{challenge_id, credential}</code>; повертає JWT сесії.</td></tr>
 			<tr><td><code>GET …/passkey/credentials</code></td><td>будь-яка</td><td>Passkeys викликача (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — ніколи не ключовий матеріал.</td></tr>
 			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>будь-яка</td><td>Видалити один зі власних passkeys викликача; ключ іншої ролі дає <code>404</code>.</td></tr>
 		</tbody>
 	</table>
-	<p><strong>Чому реєстрація потребує пароля.</strong> Якби bearer-токен міг зареєструвати passkey, будь-хто, хто
+	<p><strong>Як авторизується реєстрація.</strong> Якби bearer-токен міг зареєструвати passkey, будь-хто, хто
 		викрав JWT сесії (або довготривалий API-токен), міг би додати власний автентифікатор і зберегти доступ
-		назавжди. Тому реєстрація вимагає свіжих облікових даних HTTP Basic. Бінарні поля в JSON
-		кодуються в Base64URL, як визначає формат WebAuthn JSON.</p>
+		назавжди. Тому реєстрація приймає рівно три підтвердження і ніколи не приймає JWT чи API-токен:
+		свіжі облікові дані <strong>HTTP Basic</strong>, одноразовий <strong>токен реєстрації</strong>
+		(<code>Authorization: Enrollment pke_…</code>) або твердження <strong>step-up</strong> від passkey, який
+		роль уже має. Останні два працюють для ролей із заблокованим паролем
+		(<a href="#passkey-only">див. нижче</a>). Обидва запити однієї реєстрації мають використовувати той самий вид підтвердження.
+		Бінарні поля в JSON кодуються в Base64URL, як визначає формат WebAuthn JSON.</p>
 
 	<h3>Приклад для браузера</h3>
 <pre><code>const b64 = {
@@ -81,12 +85,119 @@ const {token} = await res.json();   // use as "Authorization: Bearer " + token</
 		У сучасних браузерах <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> і
 		<code>.toJSON()</code> виконують кодування за вас.</p>
 
+	<h3 id="enrollment">Реєстрація без пароля</h3>
+	<h4>Токени реєстрації (перший passkey, відновлення)</h4>
+	<p>Адміністратор видає одноразовий токен для ролі. Користувач реєструє з ним passkey і
+		більше ніколи не потребує пароля. Видавати й відкликати токени можуть лише члени <code>pgarachne_admin</code>
+		(як і для <code>add_api_token</code>):</p>
+<pre><code>SELECT pgarachne.passkey_enrollment_issue('alice');                       -- діє 24 години
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours');            -- власний строк дії (5 хвилин – 7 днів)
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours', true);      -- відновлення: замінює всі наявні passkeys
+SELECT pgarachne.passkey_enrollment_revoke('alice');                      -- скасовує невикористаний токен</code></pre>
+	<p>Функція повертає токен лише один раз (<code>pke_</code> + 64 шістнадцяткові символи); зберігається тільки його хеш SHA-256.
+		Передайте його користувачеві як посилання на кшталт <code>https://app.example.com/enroll#pke_…</code> — частина після
+		<code>#</code> ніколи не надсилається на сервер, тому не потрапляє в журнали доступу. Ваша сторінка читає її з
+		<code>location.hash</code> і надсилає <code>Authorization: Enrollment &lt;token&gt;</code> і в
+		<code>register/options</code>, і в <code>register</code>.</p>
+	<ul>
+		<li>Токен працює <strong>лише один раз</strong>: <code>register</code> споживає його ще до перевірки passkey, тож
+			невдала спроба його «спалює», і ви видаєте новий.</li>
+		<li>Роль має щонайбільше один активний токен; видача нового робить попередній недійсним.</li>
+		<li>Невідомий, прострочений, використаний або некоректний токен завжди отримує однакову відповідь <code>401</code> і
+			враховується в обмеженнях швидкості входу.</li>
+		<li>З <code>revoke_existing</code> (третій аргумент <code>true</code>) старі passkeys ролі
+			видаляються разом із новою реєстрацією — використовуйте, коли користувач втратив усі пристрої.</li>
+		<li>Токен приймають лише ендпоінти <code>passkey/register*</code> — ніколи для JSON-RPC, MCP,
+			<code>/token</code> чи будь-чого іншого.</li>
+	</ul>
+
+	<h4>Додавання ще одного passkey (step-up)</h4>
+	<p>Користувач, який ще має passkey, може додати інший (новий телефон, резервний ключ) без адміністратора:
+		наявний passkey підписує свіжий challenge для входу, і саме це твердження (assertion), а не JWT, авторизує нову
+		реєстрацію. Заголовок <code>Authorization</code> не надсилається.</p>
+<pre><code>// 1. Увійдіть наявним passkey так само, як у прикладі вище — але не обмінюйте його
+//    на токен; збережіть тіло {challenge_id, credential}, яке ви надіслали б POST-ом на /login.
+const stepUp = {challenge_id: o.challenge_id, credential: /* серіалізоване твердження */};
+
+// 2. Запросіть параметри реєстрації, пред'явивши твердження.
+const r = await (await fetch(base + '/register/options', {
+  method: 'POST', body: JSON.stringify({step_up: stepUp}),
+})).json();
+
+// 3. Створіть новий passkey і завершіть; знову без заголовка Authorization.
+//    (декодуйте r.publicKey, як у прикладі входу, navigator.credentials.create(), а потім)
+await fetch(base + '/register', {method: 'POST', body: JSON.stringify({
+  challenge_id: r.challenge_id, device_name: 'Backup key', credential: /* серіалізована attestation */,
+})});</code></pre>
+	<p>Твердження перевіряється як вхід (одноразовий challenge, лічильник підписів, обмеження швидкості);
+		challenge, який повертає <code>register/options</code>, прив'язаний до цієї ролі й працює один раз.</p>
+
+	<h3 id="passkey-only">Ролі лише з passkey: блокування пароля</h3>
+	<p>PgArachne ніколи не видаляє пароль ролі — він належить PostgreSQL, а passkey — лише ще один спосіб
+		отримати той самий JWT. Щоб зробити роль доступною лише через passkey, заблокуйте пароль у PostgreSQL. Два види
+		входу потрапляють до бази даних по-різному, і саме тому це працює:</p>
+	<ul>
+		<li><strong>Пароль</strong> (<code>/token</code>, HTTP Basic на будь-якому ендпоінті, <code>psql</code>): з'єднання з
+			PostgreSQL <em>від імені ролі</em> — діють її пароль і правила <code>pg_hba.conf</code>.</li>
+		<li><strong>Passkey</strong>: шлюз сам перевіряє passkey, потім підключається від імені своєї сервісної ролі й
+			виконує <code>SET LOCAL ROLE</code> — роль ніколи не входить у PostgreSQL, тож блокування її входу
+			на passkeys не впливає.</li>
+	</ul>
+
+	<h4>Варіант A — <code>pg_hba.conf</code> (PostgreSQL, яким ви керуєте самі)</h4>
+<pre><code>CREATE ROLE passkey_only NOLOGIN;
+GRANT passkey_only TO alice;                -- один користувач або ціла групова роль (членство успадковується)</code></pre>
+<pre><code># pg_hba.conf — спрацьовує перший збіг, тому ці рядки мають бути вище за ваші інші
+host  all  pgarachne        10.0.0.5/32  scram-sha-256   # сервісна роль шлюзу (ваш звичайний рядок)
+host  all  +passkey_only    all          reject          # "all" охоплює IPv4 та IPv6
+local all  +passkey_only                 reject</code></pre>
+	<p><strong>Рядок сервісної ролі має стояти першим.</strong> Роль шлюзу (<code>pgarachne</code>) отримує
+		кожну користувацьку роль, від імені якої діє, тож вона також є непрямим членом <code>passkey_only</code>, і
+		<code>+passkey_only</code> заблокував би сам шлюз. Після редагування файлу виконайте
+		<code>SELECT pg_reload_conf();</code>; подальші <code>GRANT</code>/<code>REVOKE</code> групи перезавантаження не потребують.</p>
+
+	<h4>Варіант B — видалення пароля (керований PostgreSQL)</h4>
+	<p>Там, де <code>pg_hba.conf</code> редагувати не можна (RDS, Cloud SQL, Azure…):</p>
+<pre><code>ALTER ROLE alice PASSWORD NULL;   -- роль залишає LOGIN, який потрібен passkeys</code></pre>
+
+	<h4>Усе разом</h4>
+<pre><code>CREATE ROLE alice LOGIN;                       -- без пароля
+GRANT alice TO pgarachne;                      -- шлюз може виконати SET ROLE на alice
+GRANT passkey_only TO alice;                   -- варіант A
+SELECT pgarachne.passkey_enrollment_issue('alice');   -- надішліть посилання alice</code></pre>
+	<table class="config-table">
+		<thead><tr><th>Спроба</th><th>Результат</th></tr></thead>
+		<tbody>
+			<tr><td><code>psql -U alice …</code></td><td>відхиляється PostgreSQL</td></tr>
+			<tr><td><code>POST …/token</code> з паролем alice</td><td><code>401</code>, без JWT</td></tr>
+			<tr><td>HTTP Basic на <code>/jsonrpc</code>, <code>/mcp</code>, …</td><td><code>401</code></td></tr>
+			<tr><td>Вхід через passkey → JWT → <code>/jsonrpc</code></td><td>працює</td></tr>
+			<tr><td>Реєстрація passkey (токен або step-up)</td><td>працює</td></tr>
+		</tbody>
+	</table>
+	<p>Що варто знати:</p>
+	<ul>
+		<li><strong>API-токени не блокуються.</strong> Вони використовують те саме з'єднання сервісної ролі та
+			<code>SET ROLE</code>, що й passkeys. Не видавайте їх ролі лише з passkey, а наявні видаліть
+			(<code>pgarachne.api_tokens</code>).</li>
+		<li>JWT, отримані з паролем до блокування, лишаються чинними до завершення строку дії
+			(<code>JWT_EXPIRY_HOURS</code>, за замовчуванням 8).</li>
+		<li>Спочатку зареєструвати passkey, а потім заблокувати пароль — безпечний порядок для наявного користувача;
+			нові користувачі пароля не потребують взагалі.</li>
+		<li>Радьте користувачам зареєструвати щонайменше два passkeys (наприклад, телефон і апаратний ключ безпеки).
+			Якщо всі втрачено, видайте токен відновлення з <code>revoke_existing</code>.</li>
+		<li>Перегляд і видалення власних passkeys (<code>…/passkey/credentials</code>) працює з будь-яким чинним входом,
+			тож сесія з passkey може видалити інші passkeys користувача.</li>
+	</ul>
+
 	<h3>Примітки щодо безпеки</h3>
 	<ul>
 		<li>Challenge зберігаються в PostgreSQL (unlogged-таблиця), <strong>одноразові</strong> — видаляються в момент
 			пред'явлення, навіть якщо перевірка потім не вдається — і спливають через <code>WEBAUTHN_CHALLENGE_TTL</code>.
 			Прострочені рядки очищуються під час кожного запису; кількість неавтентифікованих challenge для входу обмежена.</li>
 		<li>Верифікація користувача (біометрія / PIN) і виявні (discoverable) облікові дані є обов'язковими.</li>
+		<li>Токени реєстрації випадкові, зберігаються лише як хеші SHA-256, одноразові, короткострокові й прив'язані до однієї
+			ролі; challenge для step-up прив'язані до ролі passkey, який їх підписав, і працюють один раз.</li>
 		<li>Лічильник підписів, що йде назад (для автентифікаторів, які його використовують), вважається ознакою клонованого
 			ключа і відхиляється. Синхронізовані passkeys завжди повідомляють <code>0</code> і це їх не стосується.</li>
 		<li>Неавтентифіковані спроби входу враховуються в <code>LOGIN_RATE_LIMIT_PER_IP</code>; невдачі повертають

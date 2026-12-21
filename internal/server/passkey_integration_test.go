@@ -74,6 +74,9 @@ func (e *pkEnv) cleanup(t *testing.T) {
 	if _, err := e.db.Exec(`DELETE FROM pgarachne.webauthn_challenges`); err != nil {
 		t.Fatalf("cleanup challenges: %v", err)
 	}
+	if _, err := e.db.Exec(`DELETE FROM pgarachne.webauthn_enrollments`); err != nil {
+		t.Fatalf("cleanup enrollments: %v", err)
+	}
 }
 
 func (e *pkEnv) url(path string) string {

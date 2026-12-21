@@ -37,18 +37,22 @@ WEBAUTHN_RP_ORIGINS=https://app.example.com</code></pre>
 	<table class="config-table">
 		<thead><tr><th>Endpoint</th><th>Autentizace</th><th>Účel</th></tr></thead>
 		<tbody>
-			<tr><td><code>POST …/passkey/register/options</code></td><td>pouze HTTP Basic</td><td>Zahájí registraci; vrací <code>{challenge_id, publicKey}</code> pro <code>navigator.credentials.create()</code>.</td></tr>
-			<tr><td><code>POST …/passkey/register</code></td><td>pouze HTTP Basic</td><td>Tělo <code>{challenge_id, device_name?, credential}</code>; uloží klíč. <code>201</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register/options</code></td><td>HTTP Basic, registrační token nebo step-up — nikdy bearer token</td><td>Zahájí registraci; vrací <code>{challenge_id, publicKey}</code> pro <code>navigator.credentials.create()</code>. Při step-up je tělo <code>{"step_up": {challenge_id, credential}}</code>.</td></tr>
+			<tr><td><code>POST …/passkey/register</code></td><td>stejný doklad jako u <code>register/options</code></td><td>Tělo <code>{challenge_id, device_name?, credential}</code>; uloží klíč. <code>201</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login/options</code></td><td>žádná</td><td>Zahájí přihlášení s discoverable credential; vrací <code>{challenge_id, publicKey}</code> pro <code>navigator.credentials.get()</code>.</td></tr>
 			<tr><td><code>POST …/passkey/login</code></td><td>žádná</td><td>Tělo <code>{challenge_id, credential}</code>; vrací JWT relace.</td></tr>
 			<tr><td><code>GET …/passkey/credentials</code></td><td>libovolná</td><td>Passkeys volajícího (<code>credential_id</code>, <code>device_name</code>, <code>created_at</code>, <code>last_used_at</code>) — nikdy materiál klíče.</td></tr>
 			<tr><td><code>DELETE …/passkey/credentials/{credential_id}</code></td><td>libovolná</td><td>Odstraní jeden z vlastních passkeys volajícího; klíč jiné role vrátí <code>404</code>.</td></tr>
 		</tbody>
 	</table>
-	<p><strong>Proč registrace vyžaduje heslo.</strong> Kdyby bylo možné passkey zaregistrovat pomocí bearer tokenu, kdokoli,
+	<p><strong>Jak se registrace autorizuje.</strong> Kdyby bylo možné passkey zaregistrovat pomocí bearer tokenu, kdokoli,
 		kdo ukradl JWT relace (nebo dlouhodobý API token), by mohl přidat vlastní autentizátor a udržet si přístup
-		navždy. Registrace proto vyžaduje čerstvé HTTP Basic přihlašovací údaje. Binární pole v JSON jsou
-		Base64URL, jak určuje formát WebAuthn JSON.</p>
+		navždy. Registrace proto přijímá právě tři doklady, nikdy JWT ani API token:
+		čerstvé <strong>HTTP Basic</strong> přihlašovací údaje, jednorázový <strong>registrační token</strong>
+		(<code>Authorization: Enrollment pke_…</code>) nebo <strong>step-up</strong> assertion passkey, který
+		role už má. Poslední dva fungují i pro role se zablokovaným heslem
+		(<a href="#passkey-only">viz níže</a>). Oba požadavky jedné registrace musí používat stejný druh dokladu.
+		Binární pole v JSON jsou Base64URL, jak určuje formát WebAuthn JSON.</p>
 
 	<h3>Příklad v prohlížeči</h3>
 <pre><code>const b64 = {
@@ -81,12 +85,91 @@ const {token} = await res.json();   // use as "Authorization: Bearer " + token</
 		V moderních prohlížečích kódování zajišťují <code>PublicKeyCredential.parseCreationOptionsFromJSON()</code> a
 		<code>.toJSON()</code>.</p>
 
+	<h3 id="enrollment">Registrace bez hesla</h3>
+	<h4>Registrační tokeny (první passkey, obnova)</h4>
+	<p>Administrátor vydá pro roli jednorázový token. Uživatel s ním zaregistruje passkey a heslo nikdy nepotřebuje. Tokeny může vydávat a rušit jen člen <code>pgarachne_admin</code> (stejně jako u <code>add_api_token</code>):</p>
+<pre><code>SELECT pgarachne.passkey_enrollment_issue('alice');                       -- platí 24 hodin
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours');            -- vlastní platnost (5 minut – 7 dní)
+SELECT pgarachne.passkey_enrollment_issue('alice', '2 hours', true);      -- obnova: nahradí všechny existující passkeys
+SELECT pgarachne.passkey_enrollment_revoke('alice');                      -- zruší nepoužitý token</code></pre>
+	<p>Funkce vrátí token jednou (<code>pke_</code> + 64 hexadecimálních znaků); ukládá se pouze jeho hash SHA-256. Předejte ho uživateli jako odkaz, například <code>https://app.example.com/enroll#pke_…</code> — část za <code>#</code> se na server nikdy neodesílá, takže se nedostane do přístupových logů. Vaše stránka ji přečte z <code>location.hash</code> a pošle <code>Authorization: Enrollment &lt;token&gt;</code> u <code>register/options</code> i u <code>register</code>.</p>
+	<ul>
+		<li>Token funguje <strong>jednou</strong>: <code>register</code> ho spotřebuje před ověřením passkey, takže neúspěšný pokus ho zničí a vydáte nový.</li>
+		<li>Role má nejvýše jeden aktivní token; vydáním nového se předchozí zneplatní.</li>
+		<li>Neznámý, prošlý, použitý nebo neplatně utvořený token vždy dostane stejné <code>401</code> a počítá se do limitů přihlášení.</li>
+		<li>S <code>revoke_existing</code> (třetí argument <code>true</code>) se staré passkeys role smažou spolu s novou registrací — použijte, když uživatel ztratil všechna zařízení.</li>
+		<li>Token přijímají pouze endpointy <code>passkey/register*</code> — nikdy JSON-RPC, MCP, <code>/token</code> ani nic jiného.</li>
+	</ul>
+
+	<h4>Přidání dalšího passkey (step-up)</h4>
+	<p>Uživatel, který ještě má passkey, může přidat další (nový telefon, záložní klíč) bez administrátora: existující passkey podepíše novou přihlašovací challenge a tato assertion — nikoli JWT — autorizuje novou registraci. Hlavička <code>Authorization</code> se neposílá.</p>
+<pre><code>// 1. Přihlaste se existujícím passkey přesně jako v příkladu výše — ale nevyměňujte ho za token;
+//    ponechte si tělo {challenge_id, credential}, které byste poslali na /login.
+const stepUp = {challenge_id: o.challenge_id, credential: /* serializovaná assertion */};
+
+// 2. Vyžádejte si volby registrace a předložte assertion.
+const r = await (await fetch(base + '/register/options', {
+  method: 'POST', body: JSON.stringify({step_up: stepUp}),
+})).json();
+
+// 3. Vytvořte nový passkey a dokončete registraci; opět bez hlavičky Authorization.
+//    (dekódujte r.publicKey jako v příkladu přihlášení, navigator.credentials.create() a poté)
+await fetch(base + '/register', {method: 'POST', body: JSON.stringify({
+  challenge_id: r.challenge_id, device_name: 'Backup key', credential: /* serializovaná attestation */,
+})});</code></pre>
+	<p>Assertion se ověřuje jako přihlášení (jednorázová challenge, čítač podpisů, rate limit); challenge vrácená z <code>register/options</code> je svázána s touto rolí a funguje jednou.</p>
+
+	<h3 id="passkey-only">Role jen s passkey: zablokování hesla</h3>
+	<p>PgArachne roli heslo nikdy neodebere — patří PostgreSQL a passkey je jen další cesta k témuž JWT. Aby role používala jen passkey, zablokujte heslo v PostgreSQL. Oba druhy přihlášení se k databázi dostávají jinak, a proto to funguje:</p>
+	<ul>
+		<li><strong>Heslo</strong> (<code>/token</code>, HTTP Basic na libovolném endpointu, <code>psql</code>): připojení k PostgreSQL <em>jako role</em> — platí její heslo i pravidla <code>pg_hba.conf</code>.</li>
+		<li><strong>Passkey</strong>: gateway ověří passkey sama, pak se připojí jako své servisní role a provede <code>SET LOCAL ROLE</code> — role se do PostgreSQL nikdy nepřihlašuje, takže zablokování jejího přihlášení passkeys neovlivní.</li>
+	</ul>
+
+	<h4>Varianta A — <code>pg_hba.conf</code> (vlastní správa PostgreSQL)</h4>
+<pre><code>CREATE ROLE passkey_only NOLOGIN;
+GRANT passkey_only TO alice;                -- jeden uživatel, nebo celá skupinová role (členství se dědí)</code></pre>
+<pre><code># pg_hba.conf — první odpovídající řádek vyhrává, proto patří nad ostatní řádky
+host  all  pgarachne        10.0.0.5/32  scram-sha-256   # servisní role gateway (váš obvyklý řádek)
+host  all  +passkey_only    all          reject          # „all“ pokrývá IPv4 i IPv6
+local all  +passkey_only                 reject</code></pre>
+	<p><strong>Řádek servisní role musí být první.</strong> Role gateway (<code>pgarachne</code>) má udělenu každou uživatelskou roli, kterou impersonuje, je tedy nepřímým členem i <code>passkey_only</code> a <code>+passkey_only</code> by gateway zamkl. Po úpravě souboru spusťte <code>SELECT pg_reload_conf();</code>; pozdější <code>GRANT</code>/<code>REVOKE</code> skupiny reload nepotřebuje.</p>
+
+	<h4>Varianta B — odebrání hesla (spravovaný PostgreSQL)</h4>
+	<p>Tam, kde nelze upravit <code>pg_hba.conf</code> (RDS, Cloud SQL, Azure…):</p>
+<pre><code>ALTER ROLE alice PASSWORD NULL;   -- role si ponechá LOGIN, který passkeys vyžadují</code></pre>
+
+	<h4>Dohromady</h4>
+<pre><code>CREATE ROLE alice LOGIN;                       -- bez hesla
+GRANT alice TO pgarachne;                      -- gateway může provést SET ROLE na alice
+GRANT passkey_only TO alice;                   -- varianta A
+SELECT pgarachne.passkey_enrollment_issue('alice');   -- pošlete odkaz uživateli alice</code></pre>
+	<table class="config-table">
+		<thead><tr><th>Pokus</th><th>Výsledek</th></tr></thead>
+		<tbody>
+			<tr><td><code>psql -U alice …</code></td><td>odmítnuto PostgreSQL</td></tr>
+			<tr><td><code>POST …/token</code> s heslem uživatele alice</td><td><code>401</code>, žádné JWT</td></tr>
+			<tr><td>HTTP Basic na <code>/jsonrpc</code>, <code>/mcp</code>, …</td><td><code>401</code></td></tr>
+			<tr><td>Přihlášení passkey → JWT → <code>/jsonrpc</code></td><td>funguje</td></tr>
+			<tr><td>Registrace passkey (token nebo step-up)</td><td>funguje</td></tr>
+		</tbody>
+	</table>
+	<p>Co je dobré vědět:</p>
+	<ul>
+		<li><strong>API tokeny zablokovány nejsou.</strong> Používají stejné připojení servisní role a <code>SET ROLE</code> jako passkeys. Nevydávejte je roli jen s passkey a stávající smažte (<code>pgarachne.api_tokens</code>).</li>
+		<li>JWT získaná heslem před zablokováním zůstávají platná do vypršení (<code>JWT_EXPIRY_HOURS</code>, výchozí 8).</li>
+		<li>U stávajícího uživatele je bezpečné pořadí: nejdřív zaregistrovat passkey, pak zablokovat heslo; noví uživatelé heslo nepotřebují vůbec.</li>
+		<li>Doporučte uživatelům zaregistrovat alespoň dva passkeys (například telefon a bezpečnostní klíč). Pokud přijdou o všechny, vydejte obnovovací token s <code>revoke_existing</code>.</li>
+		<li>Výpis a mazání vlastních passkeys (<code>…/passkey/credentials</code>) funguje s libovolným platným přihlášením, takže relace s passkey může odstranit ostatní passkeys uživatele.</li>
+	</ul>
+
 	<h3>Bezpečnostní poznámky</h3>
 	<ul>
 		<li>Challenge se ukládají v PostgreSQL (unlogged tabulka), jsou <strong>jednorázové</strong> — po předložení se
 			smažou, i když ověření následně selže — a vyprší po <code>WEBAUTHN_CHALLENGE_TTL</code>.
 			Prošlé řádky se mažou při každém zápisu; počet neautentizovaných přihlašovacích challenge je omezen.</li>
 		<li>Ověření uživatele (biometrie / PIN) a discoverable credentials jsou povinné.</li>
+		<li>Registrační tokeny jsou náhodné, ukládají se jen jako hashe SHA-256, jsou jednorázové, krátkodobé a svázané s jednou rolí; step-up challenge jsou svázané s rolí passkey, který je podepsal, a fungují jednou.</li>
 		<li>Čítač podpisů, který jde zpět (u autentizátorů, které ho používají), se považuje za naklonovaný
 			klíč a je odmítnut. Synchronizované passkeys vždy hlásí <code>0</code> a tím nejsou dotčeny.</li>
 		<li>Neautentizované pokusy o přihlášení se počítají do <code>LOGIN_RATE_LIMIT_PER_IP</code>; neúspěchy vracejí

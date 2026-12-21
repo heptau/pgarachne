@@ -166,8 +166,14 @@ func TestPasskeyRegistrationRejectsNonBasicAuth(t *testing.T) {
 		t.Fatalf("init: %v", srv.passkeyInitErr)
 	}
 	for _, path := range []string{"/db/x/passkey/register/options", "/db/x/passkey/register"} {
-		if rec := doPasskeyReq(t, srv, "POST", path, nil); rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s without auth = %d, want 401", path, rec.Code)
+		// Without an Authorization header, register/options needs a step-up
+		// body (401); register has no body to classify (400).
+		want := http.StatusUnauthorized
+		if strings.HasSuffix(path, "/register") {
+			want = http.StatusBadRequest
+		}
+		if rec := doPasskeyReq(t, srv, "POST", path, nil); rec.Code != want {
+			t.Errorf("%s without auth = %d, want %d", path, rec.Code, want)
 		}
 		rec := doPasskeyReq(t, srv, "POST", path, map[string]string{"Authorization": "Bearer abc.def.ghi"})
 		if rec.Code != http.StatusForbidden {
@@ -220,5 +226,33 @@ func TestPasskeyCORSDeleteOnlyWhenEnabled(t *testing.T) {
 	}
 	if m := preflight(New(passkeyTestConfig(""))); strings.Contains(m, "DELETE") {
 		t.Fatalf("allow-methods without passkeys = %q, must not include DELETE", m)
+	}
+}
+
+func TestParseEnrollmentAuth(t *testing.T) {
+	valid := "pke_" + strings.Repeat("0123456789abcdef", 4)
+	cases := []struct {
+		header string
+		ok     bool
+	}{
+		{"Enrollment " + valid, true},
+		{"enrollment " + valid, true},
+		{"Enrollment   " + valid + " ", true},
+		{"Enrollment " + strings.ToUpper(valid), false},
+		{"Enrollment " + valid[:len(valid)-1], false},
+		{"Enrollment " + valid + "0", false},
+		{"Enrollment api_" + valid[4:], false},
+		{"Enrollment pke_" + strings.Repeat("z", 64), false},
+		{"Bearer " + valid, false},
+		{"Enrollment ", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got, ok := parseEnrollmentAuth(tc.header); ok != tc.ok || (ok && got != valid) {
+			t.Errorf("parseEnrollmentAuth(%q) = %q, %v; want ok=%v", tc.header, got, ok, tc.ok)
+		}
+	}
+	if !hasEnrollmentScheme("Enrollment x") || hasEnrollmentScheme("Basic x") || hasEnrollmentScheme("Enrollmen") {
+		t.Error("hasEnrollmentScheme misclassifies headers")
 	}
 }
