@@ -2259,6 +2259,18 @@ URL: https://www.pgarachne.com/en/whats-new/
 
 More detailed information about changes in each version can be found in [GitHub Releases](https://github.com/heptau/pgarachne/releases).
 
+v3.2.0
+
+- 🔑 Passkeys without a password: besides HTTP Basic, passkey registration now accepts a one-time enrollment token issued by an administrator (`SELECT pgarachne.passkey_enrollment_issue('alice')`, sent as `Authorization: Enrollment pke_…`; single-use, bound to one role, stored hashed, optional recovery mode) and a step-up assertion of an existing passkey for adding another one. A JWT or API token is still never accepted.
+
+- 🔒 Passkey-only roles: block the password in PostgreSQL (`pg_hba.conf` `reject` for a group role, or `ALTER ROLE … PASSWORD NULL` on managed PostgreSQL) and passkey login keeps working. The gateway's service role must be exempted by a line above the `reject` rule. The Passkeys page has the full setup, a results table and the pitfalls (API tokens are not blocked).
+
+- ⬆️ Upgrade: re-apply `sql/passkeys.sql` if you use passkeys (new table, changed function signatures) — a new gateway needs the new module.
+
+- 🐛 Fixes: `golang.org/x/net` updated to v0.64.0 (GO-2026-7052). `POST …/passkey/register` without an `Authorization` header and with an invalid body now answers `400` instead of `401`.
+
+- 📚 Docs: this page now has an RSS feed per language, and the Passkeys page is updated in all languages.
+
 v3.1.0
 
 - 🔑 Passkey (WebAuthn / FIDO2) login: new optional endpoints under `/{prefix}/{database}/passkey/` let users sign in with a passkey and receive the same JWT as `/token`. Enrolment accepts HTTP Basic credentials only, so a stolen session cannot create permanent access. Enable with `WEBAUTHN_RP_ID` (requires `JWT_SECRET` and the new `sql/passkeys.sql` module). See the new Passkeys page.

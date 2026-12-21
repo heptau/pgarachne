@@ -12,6 +12,15 @@ menu:
 	<h2>Nowości</h2>
 	<p>Bardziej szczegółowe informacje o zmianach w każdej wersji znajdziesz w <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.0</p>
+	<ul>
+		<li>🔑 <strong>Passkeys bez hasła</strong>: oprócz HTTP Basic rejestracja passkey akceptuje teraz jednorazowy <strong>token rejestracyjny</strong> (enrollment token) wydany przez administratora (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, przesyłany jako <code>Authorization: Enrollment pke_…</code>; jednorazowy, powiązany z jedną rolą, przechowywany jako hash, z opcjonalnym trybem odzyskiwania) oraz asercję <strong>step-up</strong> istniejącego passkey do dodania kolejnego. JWT ani token API nadal nigdy nie są akceptowane.</li>
+		<li>🔒 <strong>Role tylko z passkey</strong>: zablokuj hasło w PostgreSQL (<code>pg_hba.conf</code> <code>reject</code> dla roli grupowej albo <code>ALTER ROLE … PASSWORD NULL</code> na zarządzanym PostgreSQL), a logowanie passkey nadal działa. Rola serwisowa bramki musi być wyłączona wierszem powyżej reguły <code>reject</code>. Strona Passkeys zawiera pełną konfigurację, tabelę wyników i pułapki (tokeny API nie są blokowane).</li>
+		<li>⬆️ <strong>Aktualizacja</strong>: jeśli używasz passkeys, zastosuj ponownie <code>sql/passkeys.sql</code> (nowa tabela, zmienione sygnatury funkcji) — nowa bramka wymaga nowego modułu.</li>
+		<li>🐛 <strong>Poprawki</strong>: <code>golang.org/x/net</code> zaktualizowany do v0.64.0 (GO-2026-7052). <code>POST …/passkey/register</code> bez nagłówka <code>Authorization</code> i z nieprawidłowym body odpowiada teraz <code>400</code> zamiast <code>401</code>.</li>
+		<li>📚 <strong>Dokumentacja</strong>: ta strona ma teraz kanał RSS dla każdego języka, a strona Passkeys została zaktualizowana we wszystkich językach.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.1.0</p>
 	<ul>
 		<li>🔑 <strong>Logowanie przez passkey (WebAuthn / FIDO2)</strong>: nowe opcjonalne endpointy pod <code>/{prefix}/{database}/passkey/</code> pozwalają logować się passkey i zwracają ten sam JWT co <code>/token</code>. Rejestracja przyjmuje wyłącznie dane logowania HTTP Basic, więc skradziona sesja nie może utworzyć trwałego dostępu. Włącza się przez <code>WEBAUTHN_RP_ID</code> (wymaga <code>JWT_SECRET</code> i nowego modułu <code>sql/passkeys.sql</code>). Zobacz nową stronę Passkeys.</li>

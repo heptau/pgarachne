@@ -12,6 +12,15 @@ menu:
         <h2>Novità</h2>
         <p>Informazioni più dettagliate sulle modifiche in ogni versione sono disponibili direttamente su <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.0</p>
+	<ul>
+		<li>🔑 <strong>Passkey senza password</strong>: oltre a HTTP Basic, la registrazione delle passkey ora accetta un <strong>token di registrazione</strong> monouso emesso da un amministratore (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, inviato come <code>Authorization: Enrollment pke_…</code>; monouso, legato a un ruolo, memorizzato come hash, modalità di ripristino opzionale) e un'asserzione di <strong>step-up</strong> di una passkey esistente per aggiungerne un'altra. Un JWT o un token API continua a non essere mai accettato.</li>
+		<li>🔒 <strong>Ruoli solo passkey</strong>: blocca la password in PostgreSQL (<code>reject</code> in <code>pg_hba.conf</code> per un ruolo di gruppo, oppure <code>ALTER ROLE … PASSWORD NULL</code> su PostgreSQL gestito) e l'accesso con passkey continua a funzionare. Il ruolo di servizio del gateway deve essere escluso da una riga sopra la regola <code>reject</code>. La pagina Passkeys contiene la configurazione completa, una tabella dei risultati e le insidie (i token API non vengono bloccati).</li>
+		<li>⬆️ <strong>Aggiornamento</strong>: riapplica <code>sql/passkeys.sql</code> se usi le passkey (nuova tabella, firme delle funzioni modificate) — un nuovo gateway richiede il nuovo modulo.</li>
+		<li>🐛 <strong>Correzioni</strong>: <code>golang.org/x/net</code> aggiornato a v0.64.0 (GO-2026-7052). <code>POST …/passkey/register</code> senza intestazione <code>Authorization</code> e con un corpo non valido ora risponde <code>400</code> invece di <code>401</code>.</li>
+		<li>📚 <strong>Documentazione</strong>: questa pagina ora ha un feed RSS per lingua, e la pagina Passkeys è aggiornata in tutte le lingue.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.1.0</p>
 	<ul>
 		<li>🔑 <strong>Accesso con passkey (WebAuthn / FIDO2)</strong>: nuovi endpoint opzionali sotto <code>/{prefix}/{database}/passkey/</code> consentono di accedere con una passkey e restituiscono lo stesso JWT di <code>/token</code>. La registrazione accetta solo credenziali HTTP Basic, così una sessione rubata non può creare un accesso permanente. Si attiva con <code>WEBAUTHN_RP_ID</code> (richiede <code>JWT_SECRET</code> e il nuovo modulo <code>sql/passkeys.sql</code>). Vedi la nuova pagina Passkeys.</li>

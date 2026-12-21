@@ -12,6 +12,15 @@ menu:
 	<h2>Nouveautés</h2>
         <p>De plus amples informations sur les changements apportés à chaque version se trouvent directement sur <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.0</p>
+	<ul>
+		<li>🔑 <strong>Passkeys sans mot de passe</strong> : en plus de HTTP Basic, l'enregistrement d'une passkey accepte désormais un <strong>jeton d'enregistrement</strong> à usage unique émis par un administrateur (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, envoyé sous la forme <code>Authorization: Enrollment pke_…</code> ; à usage unique, lié à un rôle, stocké haché, mode de récupération optionnel) ainsi qu'une assertion de <strong>step-up</strong> d'une passkey existante pour en ajouter une autre. Un JWT ou un jeton d'API n'est toujours jamais accepté.</li>
+		<li>🔒 <strong>Rôles passkey uniquement</strong> : bloquez le mot de passe dans PostgreSQL (<code>reject</code> dans <code>pg_hba.conf</code> pour un rôle de groupe, ou <code>ALTER ROLE … PASSWORD NULL</code> sur PostgreSQL managé) et la connexion par passkey continue de fonctionner. Le rôle de service de la passerelle doit être exempté par une ligne placée au-dessus de la règle <code>reject</code>. La page Passkeys contient la configuration complète, un tableau de résultats et les pièges (les jetons d'API ne sont pas bloqués).</li>
+		<li>⬆️ <strong>Mise à niveau</strong> : réappliquez <code>sql/passkeys.sql</code> si vous utilisez les passkeys (nouvelle table, signatures de fonctions modifiées) — une nouvelle passerelle nécessite le nouveau module.</li>
+		<li>🐛 <strong>Corrections</strong> : <code>golang.org/x/net</code> mis à jour vers v0.64.0 (GO-2026-7052). <code>POST …/passkey/register</code> sans en-tête <code>Authorization</code> et avec un corps invalide répond désormais <code>400</code> au lieu de <code>401</code>.</li>
+		<li>📚 <strong>Docs</strong> : cette page dispose désormais d'un flux RSS par langue, et la page Passkeys est mise à jour dans toutes les langues.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.1.0</p>
 	<ul>
 		<li>🔑 <strong>Connexion par passkey (WebAuthn / FIDO2)</strong> : de nouveaux points d'accès optionnels sous <code>/{prefix}/{database}/passkey/</code> permettent de se connecter avec une passkey et renvoient le même JWT que <code>/token</code>. L'enregistrement n'accepte que des identifiants HTTP Basic, de sorte qu'une session volée ne peut pas créer d'accès permanent. S'active avec <code>WEBAUTHN_RP_ID</code> (nécessite <code>JWT_SECRET</code> et le nouveau module <code>sql/passkeys.sql</code>). Voir la nouvelle page Passkeys.</li>

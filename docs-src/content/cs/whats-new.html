@@ -12,6 +12,15 @@ menu:
 	<h2>Novinky</h2>
 	<p>Podrobnější informace o změnách v jednotlivých verzích naleznete přímo v <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.0</p>
+	<ul>
+		<li>🔑 <strong>Passkeys bez hesla</strong>: kromě HTTP Basic nyní registrace passkey přijímá jednorázový <strong>registrační token</strong> vydaný administrátorem (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, posílá se jako <code>Authorization: Enrollment pke_…</code>; jednorázový, vázaný na jednu roli, uložený jako hash, volitelný režim obnovy) a <strong>step-up</strong> ověření stávající passkey pro přidání další. JWT ani API token se nadále nikdy nepřijímají.</li>
+		<li>🔒 <strong>Role jen s passkey</strong>: zablokujte heslo v PostgreSQL (<code>reject</code> v <code>pg_hba.conf</code> pro skupinovou roli, nebo <code>ALTER ROLE … PASSWORD NULL</code> na spravovaném PostgreSQL) a přihlášení passkey dál funguje. Servisní role gateway musí být vyjmuta řádkem nad pravidlem <code>reject</code>. Stránka Passkeys obsahuje kompletní nastavení, tabulku výsledků a úskalí (API tokeny blokovány nejsou).</li>
+		<li>⬆️ <strong>Upgrade</strong>: pokud používáte passkeys, znovu aplikujte <code>sql/passkeys.sql</code> (nová tabulka, změněné signatury funkcí) — nová gateway vyžaduje nový modul.</li>
+		<li>🐛 <strong>Opravy</strong>: <code>golang.org/x/net</code> aktualizován na v0.64.0 (GO-2026-7052). <code>POST …/passkey/register</code> bez hlavičky <code>Authorization</code> a s neplatným tělem nyní odpovídá <code>400</code> místo <code>401</code>.</li>
+		<li>📚 <strong>Dokumentace</strong>: tato stránka má nyní RSS kanál pro každý jazyk a stránka Passkeys je aktualizována ve všech jazycích.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.1.0</p>
 	<ul>
 		<li>🔑 <strong>Přihlášení přes passkey (WebAuthn / FIDO2)</strong>: nové volitelné endpointy pod <code>/{prefix}/{database}/passkey/</code> umožňují přihlášení passkey a vrací stejné JWT jako <code>/token</code>. Registrace přijímá pouze HTTP Basic přihlašovací údaje, takže ukradená session nemůže vytvořit trvalý přístup. Zapíná se pomocí <code>WEBAUTHN_RP_ID</code> (vyžaduje <code>JWT_SECRET</code> a nový modul <code>sql/passkeys.sql</code>). Viz nová stránka Passkeys.</li>

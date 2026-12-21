@@ -12,6 +12,15 @@ menu:
 	<h2>Τι Νέο Υπάρχει</h2>
 	<p>Πιο αναλυτικές πληροφορίες σχετικά με τις αλλαγές σε κάθε έκδοση μπορείτε να βρείτε στα <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.0</p>
+	<ul>
+		<li>🔑 <strong>Passkeys χωρίς κωδικό</strong>: εκτός από το HTTP Basic, η εγγραφή passkey δέχεται πλέον ένα μιας χρήσης <strong>διακριτικό εγγραφής</strong> (enrollment token) που εκδίδει ένας διαχειριστής (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, αποστέλλεται ως <code>Authorization: Enrollment pke_…</code>· μιας χρήσης, δεσμευμένο σε έναν ρόλο, αποθηκεύεται κατακερματισμένο, με προαιρετική λειτουργία ανάκτησης) και μια επιβεβαίωση <strong>step-up</strong> από ένα υπάρχον passkey για την προσθήκη ενός ακόμη. Ένα JWT ή διακριτικό API εξακολουθεί να μην γίνεται ποτέ δεκτό.</li>
+		<li>🔒 <strong>Ρόλοι μόνο με passkey</strong>: αποκλείστε τον κωδικό στην PostgreSQL (<code>pg_hba.conf</code> <code>reject</code> για έναν ρόλο ομάδας ή <code>ALTER ROLE … PASSWORD NULL</code> σε διαχειριζόμενη PostgreSQL) και η σύνδεση με passkey συνεχίζει να λειτουργεί. Ο ρόλος υπηρεσίας της πύλης πρέπει να εξαιρεθεί με μια γραμμή πάνω από τον κανόνα <code>reject</code>. Η σελίδα Passkeys περιέχει την πλήρη ρύθμιση, έναν πίνακα αποτελεσμάτων και τις παγίδες (τα διακριτικά API δεν αποκλείονται).</li>
+		<li>⬆️ <strong>Αναβάθμιση</strong>: εφαρμόστε ξανά το <code>sql/passkeys.sql</code> αν χρησιμοποιείτε passkeys (νέος πίνακας, αλλαγμένες υπογραφές συναρτήσεων) — μια νέα πύλη χρειάζεται τη νέα ενότητα.</li>
+		<li>🐛 <strong>Διορθώσεις</strong>: το <code>golang.org/x/net</code> ενημερώθηκε στην v0.64.0 (GO-2026-7052). Το <code>POST …/passkey/register</code> χωρίς κεφαλίδα <code>Authorization</code> και με μη έγκυρο σώμα απαντά πλέον με <code>400</code> αντί για <code>401</code>.</li>
+		<li>📚 <strong>Τεκμηρίωση</strong>: αυτή η σελίδα διαθέτει πλέον ροή RSS ανά γλώσσα, και η σελίδα Passkeys ενημερώθηκε σε όλες τις γλώσσες.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.1.0</p>
 	<ul>
 		<li>🔑 <strong>Σύνδεση με passkey (WebAuthn / FIDO2)</strong>: νέα προαιρετικά endpoints κάτω από <code>/{prefix}/{database}/passkey/</code> επιτρέπουν τη σύνδεση με passkey και επιστρέφουν το ίδιο JWT με το <code>/token</code>. Η εγγραφή δέχεται μόνο διαπιστευτήρια HTTP Basic, ώστε μια κλεμμένη συνεδρία να μη δημιουργεί μόνιμη πρόσβαση. Ενεργοποιείται με το <code>WEBAUTHN_RP_ID</code> (απαιτεί <code>JWT_SECRET</code> και τη νέα ενότητα <code>sql/passkeys.sql</code>). Δείτε τη νέα σελίδα Passkeys.</li>
