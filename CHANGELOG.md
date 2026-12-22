@@ -7,6 +7,8 @@ Dates are the day the corresponding Git tag was created (UTC).
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-22
+
 **Upgrading:** re-apply `sql/schema.sql` (and `sql/universal_table_access.sql` if you use it).
 
 ### Security
