@@ -12,6 +12,16 @@ menu:
 	<h2>Що нового</h2>
 	<p>Детальнішу інформацію про зміни в кожній версії можна знайти на <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.1</p>
+	<ul>
+		<li>🔒 <strong>Зміна пароля діє одразу</strong>: реєстрація та керування passkeys і SSE приймали облікові дані HTTP Basic з кешу пулів з’єднань, тому старий пароль працював до перезапуску PgArachne. Тепер він перевіряється в PostgreSQL під час кожного запиту. Якщо ви змінювали пароль через витік, перевірте, чи немає неочікуваних записів у <code>pgarachne.webauthn_credentials</code>.</li>
+		<li>🛡️ <strong>Суворіші ліміти та перевірка вхідних даних</strong>: паралельні запити більше не можуть перевищити <code>LOGIN_RATE_LIMIT</code> / <code>LOGIN_RATE_LIMIT_PER_IP</code>, мережа IPv6 /64 вважається одним клієнтом, Bearer-токен для невідомої бази отримує таку саму відповідь <code>401</code>, як і недійсний токен, а керівні символи в назві бази та байти NUL в облікових даних Basic відхиляються.</li>
+		<li>⏱️ <strong>Токени</strong>: SSE-потоки, відкриті з JWT, завершуються, коли токен втрачає чинність, а API-токени перестають працювати після <code>VALID UNTIL</code> відповідної ролі (ролі <code>NOLOGIN</code> і далі приймаються).</li>
+		<li>📚 <strong>Документація</strong>: сторінка «Безпека» попереджає, що роль із правом створювати функції може вийти з перейнятої ролі за допомогою <code>RESET ROLE</code>.</li>
+		<li>⬆️ <strong>Оновлення</strong>: повторно застосуйте <code>sql/schema.sql</code> (і <code>sql/universal_table_access.sql</code>, якщо використовуєте). Для збирання з вихідного коду тепер потрібен Go 1.26.10.</li>
+		<li>🐛 <strong>Виправлення</strong>: бази з назвами на кшталт <code>my-db</code> доступні як <code>/db/%22my-db%22/…</code>; описи параметрів у <code>sql/universal_table_access.sql</code> тепер є коректною JSON Schema, тож суворі MCP-клієнти більше не відхиляють список інструментів; <code>scripts/init_db.sh</code> зупиняється на першій помилці SQL, створює відсутню роль <code>pgarachne</code> і враховує змінні <code>DB_*</code>. Залежності оновлено.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.2.0</p>
 	<ul>
 		<li>🔑 <strong>Passkeys без пароля</strong>: окрім HTTP Basic, реєстрація passkey тепер приймає одноразовий <strong>токен реєстрації</strong> (enrollment token), виданий адміністратором (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, передається як <code>Authorization: Enrollment pke_…</code>; одноразовий, прив'язаний до однієї ролі, зберігається у вигляді хешу, з необов'язковим режимом відновлення), а також <strong>step-up</strong>-підтвердження наявним passkey для додавання ще одного. JWT або токен API, як і раніше, ніколи не приймаються.</li>

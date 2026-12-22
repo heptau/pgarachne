@@ -2265,6 +2265,20 @@ URL: https://www.pgarachne.com/en/whats-new/
 
 More detailed information about changes in each version can be found in [GitHub Releases](https://github.com/heptau/pgarachne/releases).
 
+v3.2.1
+
+- 🔒 Changed passwords take effect at once: passkey registration, passkey management and SSE accepted HTTP Basic credentials from the connection pool cache, so an old password kept working until PgArachne was restarted. It is now verified against PostgreSQL on every request. If you rotated a password because of a leak, check `pgarachne.webauthn_credentials` for unexpected entries.
+
+- 🛡️ Stricter rate limits and input checks: parallel requests can no longer exceed `LOGIN_RATE_LIMIT` / `LOGIN_RATE_LIMIT_PER_IP`, an IPv6 /64 network counts as one client, a Bearer token for an unknown database gets the same `401` as an invalid token, and control characters in the database name or NUL bytes in Basic credentials are rejected.
+
+- ⏱️ Tokens: SSE streams opened with a JWT end when the token expires, and API tokens stop working once the role's `VALID UNTIL` has passed (`NOLOGIN` roles are still accepted).
+
+- 📚 Docs: the Security page warns that a role allowed to create functions can leave its impersonated role with `RESET ROLE`.
+
+- ⬆️ Upgrade: re-apply `sql/schema.sql` (and `sql/universal_table_access.sql` if you use it). Building from source now requires Go 1.26.10.
+
+- 🐛 Fixes: databases such as `my-db` are reachable as `/db/%22my-db%22/…`; the parameter descriptions in `sql/universal_table_access.sql` are now valid JSON Schema, so strict MCP clients no longer reject the tool list; `scripts/init_db.sh` stops on the first SQL error, creates the missing `pgarachne` role and honours `DB_*` variables. Dependencies were refreshed.
+
 v3.2.0
 
 - 🔑 Passkeys without a password: besides HTTP Basic, passkey registration now accepts a one-time enrollment token issued by an administrator (`SELECT pgarachne.passkey_enrollment_issue('alice')`, sent as `Authorization: Enrollment pke_…`; single-use, bound to one role, stored hashed, optional recovery mode) and a step-up assertion of an existing passkey for adding another one. A JWT or API token is still never accepted.

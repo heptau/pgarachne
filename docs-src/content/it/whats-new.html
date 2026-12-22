@@ -12,6 +12,16 @@ menu:
         <h2>Novità</h2>
         <p>Informazioni più dettagliate sulle modifiche in ogni versione sono disponibili direttamente su <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.1</p>
+	<ul>
+		<li>🔒 <strong>Il cambio di password ha effetto immediato</strong>: la registrazione e la gestione delle passkey e SSE accettavano credenziali HTTP Basic dalla cache dei pool di connessioni, quindi una vecchia password continuava a funzionare fino al riavvio di PgArachne. Ora viene verificata in PostgreSQL a ogni richiesta. Se hai cambiato una password per una fuga di dati, controlla che in <code>pgarachne.webauthn_credentials</code> non ci siano voci inattese.</li>
+		<li>🛡️ <strong>Limiti e controlli più rigorosi</strong>: le richieste parallele non possono più superare <code>LOGIN_RATE_LIMIT</code> / <code>LOGIN_RATE_LIMIT_PER_IP</code>, una rete IPv6 /64 conta come un solo client, un token Bearer per un database sconosciuto riceve lo stesso <code>401</code> di un token non valido, e vengono rifiutati i caratteri di controllo nel nome del database e i byte NUL nelle credenziali Basic.</li>
+		<li>⏱️ <strong>Token</strong>: gli stream SSE aperti con un JWT terminano alla scadenza del token e i token API smettono di funzionare una volta superato il <code>VALID UNTIL</code> del ruolo (i ruoli <code>NOLOGIN</code> sono ancora accettati).</li>
+		<li>📚 <strong>Documentazione</strong>: la pagina Sicurezza avverte che un ruolo autorizzato a creare funzioni può uscire dal ruolo impersonato con <code>RESET ROLE</code>.</li>
+		<li>⬆️ <strong>Aggiornamento</strong>: riapplica <code>sql/schema.sql</code> (e <code>sql/universal_table_access.sql</code> se lo usi). La compilazione dai sorgenti richiede ora Go 1.26.10.</li>
+		<li>🐛 <strong>Correzioni</strong>: i database come <code>my-db</code> sono raggiungibili come <code>/db/%22my-db%22/…</code>; le descrizioni dei parametri in <code>sql/universal_table_access.sql</code> sono ora JSON Schema validi, quindi i client MCP rigorosi non rifiutano più l'elenco degli strumenti; <code>scripts/init_db.sh</code> si ferma al primo errore SQL, crea il ruolo <code>pgarachne</code> se manca e rispetta le variabili <code>DB_*</code>. Dipendenze aggiornate.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.2.0</p>
 	<ul>
 		<li>🔑 <strong>Passkey senza password</strong>: oltre a HTTP Basic, la registrazione delle passkey ora accetta un <strong>token di registrazione</strong> monouso emesso da un amministratore (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, inviato come <code>Authorization: Enrollment pke_…</code>; monouso, legato a un ruolo, memorizzato come hash, modalità di ripristino opzionale) e un'asserzione di <strong>step-up</strong> di una passkey esistente per aggiungerne un'altra. Un JWT o un token API continua a non essere mai accettato.</li>

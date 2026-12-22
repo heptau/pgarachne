@@ -12,6 +12,16 @@ menu:
 	<h2>What's New</h2>
 	<p>More detailed information about changes in each version can be found in <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.1</p>
+	<ul>
+		<li>🔒 <strong>Changed passwords take effect at once</strong>: passkey registration, passkey management and SSE accepted HTTP Basic credentials from the connection pool cache, so an old password kept working until PgArachne was restarted. It is now verified against PostgreSQL on every request. If you rotated a password because of a leak, check <code>pgarachne.webauthn_credentials</code> for unexpected entries.</li>
+		<li>🛡️ <strong>Stricter rate limits and input checks</strong>: parallel requests can no longer exceed <code>LOGIN_RATE_LIMIT</code> / <code>LOGIN_RATE_LIMIT_PER_IP</code>, an IPv6 /64 network counts as one client, a Bearer token for an unknown database gets the same <code>401</code> as an invalid token, and control characters in the database name or NUL bytes in Basic credentials are rejected.</li>
+		<li>⏱️ <strong>Tokens</strong>: SSE streams opened with a JWT end when the token expires, and API tokens stop working once the role's <code>VALID UNTIL</code> has passed (<code>NOLOGIN</code> roles are still accepted).</li>
+		<li>📚 <strong>Docs</strong>: the Security page warns that a role allowed to create functions can leave its impersonated role with <code>RESET ROLE</code>.</li>
+		<li>⬆️ <strong>Upgrade</strong>: re-apply <code>sql/schema.sql</code> (and <code>sql/universal_table_access.sql</code> if you use it). Building from source now requires Go 1.26.10.</li>
+		<li>🐛 <strong>Fixes</strong>: databases such as <code>my-db</code> are reachable as <code>/db/%22my-db%22/…</code>; the parameter descriptions in <code>sql/universal_table_access.sql</code> are now valid JSON Schema, so strict MCP clients no longer reject the tool list; <code>scripts/init_db.sh</code> stops on the first SQL error, creates the missing <code>pgarachne</code> role and honours <code>DB_*</code> variables. Dependencies were refreshed.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.2.0</p>
 	<ul>
 		<li>🔑 <strong>Passkeys without a password</strong>: besides HTTP Basic, passkey registration now accepts a one-time <strong>enrollment token</strong> issued by an administrator (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, sent as <code>Authorization: Enrollment pke_…</code>; single-use, bound to one role, stored hashed, optional recovery mode) and a <strong>step-up</strong> assertion of an existing passkey for adding another one. A JWT or API token is still never accepted.</li>

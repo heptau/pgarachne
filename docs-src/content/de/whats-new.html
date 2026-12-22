@@ -12,6 +12,16 @@ menu:
 	        <h2>Neuigkeiten</h2>
         <p>Detailliertere Informationen zu den Änderungen in den einzelnen Versionen finden Sie direkt in <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.1</p>
+	<ul>
+		<li>🔒 <strong>Passwortänderungen wirken sofort</strong>: Passkey-Registrierung, Passkey-Verwaltung und SSE akzeptierten HTTP-Basic-Zugangsdaten aus dem Cache der Verbindungspools, sodass ein altes Passwort bis zum Neustart von PgArachne gültig blieb. Es wird jetzt bei jeder Anfrage in PostgreSQL geprüft. Falls Sie ein Passwort wegen eines Lecks geändert haben, prüfen Sie <code>pgarachne.webauthn_credentials</code> auf unerwartete Einträge.</li>
+		<li>🛡️ <strong>Strengere Limits und Eingabeprüfungen</strong>: parallele Anfragen können <code>LOGIN_RATE_LIMIT</code> / <code>LOGIN_RATE_LIMIT_PER_IP</code> nicht mehr überschreiten, ein IPv6-/64-Netz zählt als ein Client, ein Bearer-Token für eine unbekannte Datenbank erhält dieselbe Antwort <code>401</code> wie ein ungültiges Token, und Steuerzeichen im Datenbanknamen sowie NUL-Bytes in Basic-Zugangsdaten werden abgelehnt.</li>
+		<li>⏱️ <strong>Tokens</strong>: mit einem JWT geöffnete SSE-Streams enden mit Ablauf des Tokens, und API-Tokens funktionieren nach Ablauf von <code>VALID UNTIL</code> der Rolle nicht mehr (<code>NOLOGIN</code>-Rollen werden weiterhin akzeptiert).</li>
+		<li>📚 <strong>Doku</strong>: die Sicherheitsseite warnt, dass eine Rolle, die Funktionen anlegen darf, die angenommene Rolle mit <code>RESET ROLE</code> verlassen kann.</li>
+		<li>⬆️ <strong>Upgrade</strong>: wenden Sie <code>sql/schema.sql</code> erneut an (und <code>sql/universal_table_access.sql</code>, falls Sie es nutzen). Für den Build aus dem Quellcode ist jetzt Go 1.26.10 erforderlich.</li>
+		<li>🐛 <strong>Korrekturen</strong>: Datenbanken wie <code>my-db</code> sind unter <code>/db/%22my-db%22/…</code> erreichbar; die Parameterbeschreibungen in <code>sql/universal_table_access.sql</code> sind jetzt gültiges JSON Schema, sodass strikte MCP-Clients die Tool-Liste nicht mehr ablehnen; <code>scripts/init_db.sh</code> bricht beim ersten SQL-Fehler ab, legt die fehlende Rolle <code>pgarachne</code> an und beachtet die <code>DB_*</code>-Variablen. Abhängigkeiten wurden aktualisiert.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.2.0</p>
 	<ul>
 		<li>🔑 <strong>Passkeys ohne Passwort</strong>: neben HTTP Basic akzeptiert die Passkey-Registrierung nun ein von einem Administrator ausgestelltes einmaliges <strong>Registrierungs-Token</strong> (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, gesendet als <code>Authorization: Enrollment pke_…</code>; einmalig verwendbar, an eine Rolle gebunden, gehasht gespeichert, optionaler Wiederherstellungsmodus) sowie eine <strong>Step-up</strong>-Bestätigung mit einem vorhandenen Passkey, um einen weiteren hinzuzufügen. Ein JWT oder API-Token wird weiterhin nie akzeptiert.</li>

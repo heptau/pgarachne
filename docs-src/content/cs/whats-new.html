@@ -12,6 +12,16 @@ menu:
 	<h2>Novinky</h2>
 	<p>Podrobnější informace o změnách v jednotlivých verzích naleznete přímo v <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.1</p>
+	<ul>
+		<li>🔒 <strong>Změna hesla platí okamžitě</strong>: registrace passkey, správa passkeys a SSE přijímaly HTTP Basic údaje z cache connection poolů, takže staré heslo fungovalo až do restartu PgArachne. Nyní se heslo při každém požadavku ověřuje v PostgreSQL. Pokud jste heslo měnili kvůli úniku, zkontrolujte, zda v <code>pgarachne.webauthn_credentials</code> nejsou neočekávané záznamy.</li>
+		<li>🛡️ <strong>Přísnější limity a kontrola vstupů</strong>: paralelní požadavky už nemohou překročit <code>LOGIN_RATE_LIMIT</code> / <code>LOGIN_RATE_LIMIT_PER_IP</code>, síť IPv6 /64 se počítá jako jeden klient, Bearer token pro neznámou databázi dostane stejnou odpověď <code>401</code> jako neplatný token a řídicí znaky v názvu databáze i NUL bajty v Basic údajích se odmítají.</li>
+		<li>⏱️ <strong>Tokeny</strong>: SSE streamy otevřené s JWT skončí s vypršením tokenu a API tokeny přestanou fungovat po uplynutí <code>VALID UNTIL</code> dané role (role <code>NOLOGIN</code> jsou nadále přijímány).</li>
+		<li>📚 <strong>Dokumentace</strong>: stránka Zabezpečení upozorňuje, že role s právem vytvářet funkce může impersonovanou roli opustit pomocí <code>RESET ROLE</code>.</li>
+		<li>⬆️ <strong>Upgrade</strong>: znovu aplikujte <code>sql/schema.sql</code> (a <code>sql/universal_table_access.sql</code>, pokud ho používáte). Sestavení ze zdrojových kódů nyní vyžaduje Go 1.26.10.</li>
+		<li>🐛 <strong>Opravy</strong>: databáze s názvem jako <code>my-db</code> jsou dostupné jako <code>/db/%22my-db%22/…</code>; popisy parametrů v <code>sql/universal_table_access.sql</code> jsou nyní platné JSON Schema, takže striktní MCP klienti už neodmítají seznam nástrojů; <code>scripts/init_db.sh</code> se zastaví na první chybě SQL, vytvoří chybějící roli <code>pgarachne</code> a respektuje proměnné <code>DB_*</code>. Závislosti byly aktualizovány.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.2.0</p>
 	<ul>
 		<li>🔑 <strong>Passkeys bez hesla</strong>: kromě HTTP Basic nyní registrace passkey přijímá jednorázový <strong>registrační token</strong> vydaný administrátorem (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, posílá se jako <code>Authorization: Enrollment pke_…</code>; jednorázový, vázaný na jednu roli, uložený jako hash, volitelný režim obnovy) a <strong>step-up</strong> ověření stávající passkey pro přidání další. JWT ani API token se nadále nikdy nepřijímají.</li>

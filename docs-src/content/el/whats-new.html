@@ -12,6 +12,16 @@ menu:
 	<h2>Τι Νέο Υπάρχει</h2>
 	<p>Πιο αναλυτικές πληροφορίες σχετικά με τις αλλαγές σε κάθε έκδοση μπορείτε να βρείτε στα <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.1</p>
+	<ul>
+		<li>🔒 <strong>Η αλλαγή κωδικού ισχύει αμέσως</strong>: η εγγραφή και διαχείριση passkeys και το SSE δέχονταν διαπιστευτήρια HTTP Basic από την cache των pool συνδέσεων, οπότε ο παλιός κωδικός λειτουργούσε μέχρι την επανεκκίνηση του PgArachne. Πλέον ελέγχεται στην PostgreSQL σε κάθε αίτημα. Αν αλλάξατε κωδικό λόγω διαρροής, ελέγξτε το <code>pgarachne.webauthn_credentials</code> για απρόσμενες εγγραφές.</li>
+		<li>🛡️ <strong>Αυστηρότερα όρια και έλεγχοι εισόδου</strong>: τα παράλληλα αιτήματα δεν μπορούν πλέον να υπερβούν τα <code>LOGIN_RATE_LIMIT</code> / <code>LOGIN_RATE_LIMIT_PER_IP</code>, ένα δίκτυο IPv6 /64 μετρά ως ένας πελάτης, ένα Bearer token για άγνωστη βάση λαμβάνει το ίδιο <code>401</code> με ένα άκυρο token, και απορρίπτονται οι χαρακτήρες ελέγχου στο όνομα της βάσης και τα bytes NUL στα διαπιστευτήρια Basic.</li>
+		<li>⏱️ <strong>Tokens</strong>: οι ροές SSE που ανοίγουν με JWT τερματίζονται όταν λήξει το token, και τα API tokens παύουν να λειτουργούν μόλις παρέλθει το <code>VALID UNTIL</code> του ρόλου (οι ρόλοι <code>NOLOGIN</code> εξακολουθούν να γίνονται δεκτοί).</li>
+		<li>📚 <strong>Τεκμηρίωση</strong>: η σελίδα Ασφάλεια προειδοποιεί ότι ένας ρόλος με δικαίωμα δημιουργίας συναρτήσεων μπορεί να εγκαταλείψει τον ρόλο που υποδύεται με <code>RESET ROLE</code>.</li>
+		<li>⬆️ <strong>Αναβάθμιση</strong>: εφαρμόστε ξανά το <code>sql/schema.sql</code> (και το <code>sql/universal_table_access.sql</code> αν το χρησιμοποιείτε). Η μεταγλώττιση από τον κώδικα απαιτεί πλέον Go 1.26.10.</li>
+		<li>🐛 <strong>Διορθώσεις</strong>: βάσεις όπως η <code>my-db</code> είναι προσβάσιμες ως <code>/db/%22my-db%22/…</code>· οι περιγραφές παραμέτρων στο <code>sql/universal_table_access.sql</code> είναι πλέον έγκυρο JSON Schema, ώστε οι αυστηροί MCP clients να μην απορρίπτουν τη λίστα εργαλείων· το <code>scripts/init_db.sh</code> σταματά στο πρώτο σφάλμα SQL, δημιουργεί τον ρόλο <code>pgarachne</code> αν λείπει και σέβεται τις μεταβλητές <code>DB_*</code>. Οι εξαρτήσεις ανανεώθηκαν.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.2.0</p>
 	<ul>
 		<li>🔑 <strong>Passkeys χωρίς κωδικό</strong>: εκτός από το HTTP Basic, η εγγραφή passkey δέχεται πλέον ένα μιας χρήσης <strong>διακριτικό εγγραφής</strong> (enrollment token) που εκδίδει ένας διαχειριστής (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, αποστέλλεται ως <code>Authorization: Enrollment pke_…</code>· μιας χρήσης, δεσμευμένο σε έναν ρόλο, αποθηκεύεται κατακερματισμένο, με προαιρετική λειτουργία ανάκτησης) και μια επιβεβαίωση <strong>step-up</strong> από ένα υπάρχον passkey για την προσθήκη ενός ακόμη. Ένα JWT ή διακριτικό API εξακολουθεί να μην γίνεται ποτέ δεκτό.</li>

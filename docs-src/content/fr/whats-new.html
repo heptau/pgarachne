@@ -12,6 +12,16 @@ menu:
 	<h2>Nouveautés</h2>
         <p>De plus amples informations sur les changements apportés à chaque version se trouvent directement sur <a href="https://github.com/heptau/pgarachne/releases" target="_blank">GitHub Releases</a>.</p>
 
+	<p class="whats-new-subtitle">v3.2.1</p>
+	<ul>
+		<li>🔒 <strong>Les changements de mot de passe prennent effet immédiatement</strong> : l'enregistrement et la gestion des passkeys ainsi que SSE acceptaient des identifiants HTTP Basic depuis le cache des pools de connexions, si bien qu'un ancien mot de passe restait valable jusqu'au redémarrage de PgArachne. Il est désormais vérifié auprès de PostgreSQL à chaque requête. Si vous avez changé un mot de passe à la suite d'une fuite, recherchez des entrées inattendues dans <code>pgarachne.webauthn_credentials</code>.</li>
+		<li>🛡️ <strong>Limites et contrôles plus stricts</strong> : des requêtes parallèles ne peuvent plus dépasser <code>LOGIN_RATE_LIMIT</code> / <code>LOGIN_RATE_LIMIT_PER_IP</code>, un réseau IPv6 /64 compte comme un seul client, un jeton Bearer pour une base inconnue reçoit le même <code>401</code> qu'un jeton invalide, et les caractères de contrôle dans le nom de la base ainsi que les octets NUL dans les identifiants Basic sont refusés.</li>
+		<li>⏱️ <strong>Jetons</strong> : les flux SSE ouverts avec un JWT se terminent à l'expiration du jeton, et les jetons d'API cessent de fonctionner une fois le <code>VALID UNTIL</code> du rôle dépassé (les rôles <code>NOLOGIN</code> restent acceptés).</li>
+		<li>📚 <strong>Docs</strong> : la page Sécurité avertit qu'un rôle autorisé à créer des fonctions peut quitter le rôle endossé avec <code>RESET ROLE</code>.</li>
+		<li>⬆️ <strong>Mise à niveau</strong> : réappliquez <code>sql/schema.sql</code> (et <code>sql/universal_table_access.sql</code> si vous l'utilisez). La compilation depuis les sources nécessite désormais Go 1.26.10.</li>
+		<li>🐛 <strong>Corrections</strong> : les bases comme <code>my-db</code> sont accessibles via <code>/db/%22my-db%22/…</code> ; les descriptions de paramètres de <code>sql/universal_table_access.sql</code> sont désormais du JSON Schema valide, les clients MCP stricts ne rejettent donc plus la liste des outils ; <code>scripts/init_db.sh</code> s'arrête à la première erreur SQL, crée le rôle <code>pgarachne</code> manquant et respecte les variables <code>DB_*</code>. Les dépendances ont été actualisées.</li>
+	</ul>
+
 	<p class="whats-new-subtitle">v3.2.0</p>
 	<ul>
 		<li>🔑 <strong>Passkeys sans mot de passe</strong> : en plus de HTTP Basic, l'enregistrement d'une passkey accepte désormais un <strong>jeton d'enregistrement</strong> à usage unique émis par un administrateur (<code>SELECT pgarachne.passkey_enrollment_issue('alice')</code>, envoyé sous la forme <code>Authorization: Enrollment pke_…</code> ; à usage unique, lié à un rôle, stocké haché, mode de récupération optionnel) ainsi qu'une assertion de <strong>step-up</strong> d'une passkey existante pour en ajouter une autre. Un JWT ou un jeton d'API n'est toujours jamais accepté.</li>
