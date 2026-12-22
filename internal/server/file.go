@@ -166,8 +166,8 @@ func isPermissionDeniedError(err error) bool {
 }
 
 func (s *Server) handleFile(c *gin.Context) {
-	databaseName := c.Param("database")
-	if !isSafeDatabaseName(databaseName) {
+	databaseName, ok := parseDatabaseName(c.Param("database"))
+	if !ok {
 		jsonError(c, http.StatusBadRequest, 0, "Invalid database name")
 		return
 	}

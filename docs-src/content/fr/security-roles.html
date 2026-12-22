@@ -177,6 +177,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Seuls les rôles de confiance doivent créer des fonctions</h3>
+		<p>Pour les appels par JWT ou token API, la session de base de données appartient au rôle de service et <code>SET LOCAL ROLE</code> ne fait que basculer vers l'appelant. Le corps d'une fonction peut annuler cette bascule (<code>RESET ROLE</code>) et continuer en tant que rôle de service, ou que tout rôle vers lequel celui-ci peut basculer. N'accordez <code>CREATE</code> sur un schéma qu'aux rôles auxquels vous faites autant confiance qu'à la passerelle elle-même, et uniquement <code>EXECUTE</code> aux rôles des utilisateurs finaux.</p>
+	</div>
+
 	<h3 id="rate-limiting">Protection contre la force brute</h3>
 	<p><code>LOGIN_RATE_LIMIT</code> et <code>LOGIN_RATE_LIMIT_PER_IP</code> s'appliquent à toutes les méthodes
 		d'authentification, sur tous les endpoints (JSON-RPC, MCP, SSE, OpenAPI) :</p>

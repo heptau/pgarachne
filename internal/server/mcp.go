@@ -254,8 +254,8 @@ type capabilityEntry struct {
 //  8. Client calls prompts/list       → pgarachne.mcp_list_prompts() as authenticated role.
 //  9. Client calls prompts/get        → pgarachne.mcp_get_prompt(params) as authenticated role.
 func (s *Server) handleMCP(c *gin.Context) {
-	databaseName := c.Param("database")
-	if !isSafeDatabaseName(databaseName) {
+	databaseName, ok := parseDatabaseName(c.Param("database"))
+	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid database name"})
 		return
 	}

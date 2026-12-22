@@ -1,14 +1,9 @@
 #!/bin/bash
-set -e
+set -eu
 
 # Path to the project root
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Default values
-DB_HOST="localhost"
-DB_PORT="5432"
-DB_USER="postgres"
-DB_NAME="pgarachne_demo"
 ENV_FILE="$PROJECT_ROOT/pgarachne.env"
 
 # Load config from env file if it exists
@@ -20,7 +15,7 @@ if [ -f "$ENV_FILE" ]; then
     set +o allexport
 fi
 
-# Override with environment variables if set (already done by source, but let's be explicit about defaults if missing)
+# Defaults for whatever neither the environment nor the env file has set
 DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-5432}"
 DB_USER="${DB_USER:-postgres}"
@@ -50,14 +45,22 @@ else
     createdb -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME"
 fi
 
+# schema.sql grants privileges to the gateway's service role, so it must exist.
+# It is created without a password: set one before starting PgArachne.
+if [ "$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'pgarachne'")" != "1" ]; then
+    echo "Creating service role 'pgarachne' (without a password)..."
+    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "CREATE ROLE pgarachne LOGIN"
+    echo "Set its password with: ALTER ROLE pgarachne PASSWORD '...'"
+fi
+
 echo "Applying schema..."
-psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -f "$PROJECT_ROOT/sql/schema.sql"
+psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$PROJECT_ROOT/sql/schema.sql"
 
 read -p "Do you want to load seed data? (y/n) " -n 1 -r
 echo
 if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo "Loading seed data..."
-    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -f "$PROJECT_ROOT/sql/seed_data.sql"
+    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$PROJECT_ROOT/sql/seed_data.sql"
 fi
 
 echo "Initialization complete!"

@@ -21,6 +21,8 @@ curl -N "http://localhost:8080/db/my_database/sse?channels=orders,users" \
 	<pre><code>{"channel":"orders","data":{"id":123,"status":"created"}}</code></pre>
 	<p>If the payload is plain text, it is wrapped as a string in <code>data</code>.</p>
 
+	<p>A stream opened with a JWT is closed when the token expires; reconnect with a new token.</p>
+
 	<div class="warning">
 		<h3>Channels are not role-scoped</h3>
 		<p>Unlike the JSON-RPC and MCP endpoints, SSE does <strong>not</strong> apply <code>SET LOCAL ROLE</code> or

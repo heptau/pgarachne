@@ -169,6 +169,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Функції мають створювати лише довірені ролі</h3>
+		<p>Під час викликів із JWT або API-токеном сесія бази даних належить сервісній ролі, а <code>SET LOCAL ROLE</code> лише перемикає її на роль того, хто викликає. Тіло функції може скасувати це перемикання (<code>RESET ROLE</code>) і працювати далі як сервісна роль або як будь-яка роль, на яку сервісна роль може перемкнутися. Надавайте <code>CREATE</code> на схему лише ролям, яким довіряєте так само, як самому шлюзу, а ролям кінцевих користувачів — тільки <code>EXECUTE</code>.</p>
+	</div>
+
 	<h3 id="rate-limiting">Захист від перебору (brute-force)</h3>
 	<p><code>LOGIN_RATE_LIMIT</code> та <code>LOGIN_RATE_LIMIT_PER_IP</code> застосовуються до кожного методу автентифікації
 		на кожному endpoint-і (JSON-RPC, MCP, SSE, OpenAPI):</p>

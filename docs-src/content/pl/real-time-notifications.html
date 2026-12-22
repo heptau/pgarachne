@@ -21,6 +21,8 @@ curl -N "http://localhost:8080/db/my_database/sse?channels=orders,users" \
 	<pre><code>{"channel":"orders","data":{"id":123,"status":"created"}}</code></pre>
 	<p>Jeśli payload jest zwykłym tekstem, zostaje zapakowany jako string w polu <code>data</code>.</p>
 
+	<p>Strumień otwarty za pomocą JWT jest zamykany po wygaśnięciu tokenu; połącz się ponownie z nowym tokenem.</p>
+
 	<div class="warning">
 		<h3>Kanały nie są ograniczone rolą</h3>
 		<p>W przeciwieństwie do endpointów JSON-RPC i MCP, SSE <strong>nie</strong> stosuje

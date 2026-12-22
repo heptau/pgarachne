@@ -142,13 +142,13 @@ $$ LANGUAGE plpgsql;
 COMMENT ON FUNCTION api.universal_read(jsonb) IS 'Generic Read function.
 --- PARAMS ---
 {
-  "schema": "api (default)",
-  "table": "users (required)",
-  "select": "* (default)",
-  "limit": "10 (default), 1..1000 (app.universal_read_max_rows)",
-  "offset": 0,
-  "order": "id DESC",
-  "filters": { "id": 1 }
+  "schema": {"type": "string", "description": "Schema name", "default": "api"},
+  "table": {"type": "string", "description": "Table name (required)"},
+  "select": {"type": "string", "description": "* or comma-separated column names", "default": "*"},
+  "limit": {"type": "integer", "description": "Maximum rows; upper bound is app.universal_read_max_rows (1000 unless changed)", "minimum": 1, "default": 10},
+  "offset": {"type": "integer", "minimum": 0, "default": 0},
+  "order": {"type": "string", "description": "Comma-separated columns with optional ASC/DESC, e.g. id DESC"},
+  "filters": {"type": "object", "description": "Column/value equality filters, e.g. {\"id\": 1}; null means IS NULL"}
 }';
 
 
@@ -213,9 +213,9 @@ $$ LANGUAGE plpgsql;
 COMMENT ON FUNCTION api.universal_create(jsonb) IS 'Generic Create function.
 --- PARAMS ---
 {
-  "schema": "api (default)",
-  "table": "users (required)",
-  "data": { "name": "John", "role": "admin" }
+  "schema": {"type": "string", "description": "Schema name", "default": "api"},
+  "table": {"type": "string", "description": "Table name (required)"},
+  "data": {"type": "object", "description": "Column/value pairs to insert (required)"}
 }';
 
 
@@ -287,11 +287,11 @@ $$ LANGUAGE plpgsql;
 COMMENT ON FUNCTION api.universal_update(jsonb) IS 'Generic Update function.
 --- PARAMS ---
 {
-  "schema": "api (default)",
-  "table": "users (required)",
-  "data": { "active": true },
-  "filters": { "id": 1 },
-  "all": "false (default); true is required to update every row when filters is empty"
+  "schema": {"type": "string", "description": "Schema name", "default": "api"},
+  "table": {"type": "string", "description": "Table name (required)"},
+  "data": {"type": "object", "description": "Column/value pairs to set (required)"},
+  "filters": {"type": "object", "description": "Column/value equality filters, e.g. {\"id\": 1}; null means IS NULL"},
+  "all": {"type": "boolean", "description": "Must be true to update every row when filters is empty", "default": false}
 }';
 
 
@@ -351,8 +351,8 @@ $$ LANGUAGE plpgsql;
 COMMENT ON FUNCTION api.universal_delete(jsonb) IS 'Generic Delete function.
 --- PARAMS ---
 {
-  "schema": "api (default)",
-  "table": "users (required)",
-  "filters": { "id": 1 },
-  "all": "false (default); true is required to delete every row when filters is empty"
+  "schema": {"type": "string", "description": "Schema name", "default": "api"},
+  "table": {"type": "string", "description": "Table name (required)"},
+  "filters": {"type": "object", "description": "Column/value equality filters, e.g. {\"id\": 1}; null means IS NULL"},
+  "all": {"type": "boolean", "description": "Must be true to delete every row when filters is empty", "default": false}
 }';

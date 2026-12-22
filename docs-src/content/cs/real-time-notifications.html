@@ -21,6 +21,8 @@ curl -N "http://localhost:8080/db/my_database/sse?channels=orders,users" \
 	<pre><code>{"channel":"orders","data":{"id":123,"status":"created"}}</code></pre>
 	<p>Pokud je payload text, zabalí se jako string do <code>data</code>.</p>
 
+	<p>Stream otevřený pomocí JWT se po vypršení tokenu uzavře; připojte se znovu s novým tokenem.</p>
+
 	<div class="warning">
 		<h3>Kanály nejsou vázané na roli</h3>
 		<p>Na rozdíl od JSON-RPC a MCP endpointů SSE <strong>nepoužívá</strong> <code>SET LOCAL ROLE</code> ani jinak

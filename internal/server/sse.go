@@ -467,8 +467,8 @@ func (l *dbListener) updateMetricsLocked() {
 }
 
 func (s *Server) handleSSE(c *gin.Context) {
-	databaseName := c.Param("database")
-	if !isSafeDatabaseName(databaseName) {
+	databaseName, ok := parseDatabaseName(c.Param("database"))
+	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid database name"})
 		return
 	}
@@ -493,7 +493,8 @@ func (s *Server) handleSSE(c *gin.Context) {
 	// (Basic / Bearer JWT / API token, including login rate limiting). The
 	// credentials are only verified here: the listener always runs as the
 	// pgarachne service user (SSE uses one pq.Listener per database).
-	if _, _, authErr := s.authenticateForDatabase(c, databaseName); authErr != nil {
+	caller, authErr := s.authenticateCaller(c, databaseName)
+	if authErr != nil {
 		var af *authFailure
 		errors.As(authErr, &af)
 		c.JSON(af.status, gin.H{"error": af.message})
@@ -582,6 +583,15 @@ func (s *Server) handleSSE(c *gin.Context) {
 	idleTimer := time.NewTimer(idleTimeout)
 	defer idleTimer.Stop()
 
+	// A stream must not outlive the JWT that opened it. A nil channel (no
+	// expiry: API token or Basic credentials) never fires.
+	var expired <-chan time.Time
+	if !caller.expiresAt.IsZero() {
+		expiryTimer := time.NewTimer(time.Until(caller.expiresAt))
+		defer expiryTimer.Stop()
+		expired = expiryTimer.C
+	}
+
 	extendWriteDeadline()
 	if err := writeSSEComment(c.Writer, "connected"); err != nil {
 		return
@@ -621,6 +631,8 @@ func (s *Server) handleSSE(c *gin.Context) {
 			idleTimer.Reset(idleTimeout)
 			flusher.Flush()
 		case <-idleTimer.C:
+			return
+		case <-expired:
 			return
 		case <-c.Request.Context().Done():
 			return

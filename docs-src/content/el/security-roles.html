@@ -169,6 +169,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Μόνο έμπιστοι ρόλοι πρέπει να δημιουργούν συναρτήσεις</h3>
+		<p>Στις κλήσεις με JWT ή API token η συνεδρία της βάσης ανήκει στον ρόλο υπηρεσίας και το <code>SET LOCAL ROLE</code> απλώς αλλάζει στον ρόλο του καλούντος. Το σώμα μιας συνάρτησης μπορεί να αναιρέσει αυτή την αλλαγή (<code>RESET ROLE</code>) και να συνεχίσει ως ο ρόλος υπηρεσίας ή ως οποιοσδήποτε ρόλος στον οποίο αυτός μπορεί να αλλάξει. Παραχωρήστε <code>CREATE</code> σε σχήμα μόνο σε ρόλους που εμπιστεύεστε όσο και την ίδια την πύλη, και στους ρόλους τελικών χρηστών μόνο <code>EXECUTE</code>.</p>
+	</div>
+
 	<h3 id="rate-limiting">Προστασία από Επιθέσεις Brute-Force</h3>
 	<p>Τα <code>LOGIN_RATE_LIMIT</code> και <code>LOGIN_RATE_LIMIT_PER_IP</code> ισχύουν για κάθε μέθοδο πιστοποίησης,
 		σε κάθε endpoint (JSON-RPC, MCP, SSE, OpenAPI):</p>

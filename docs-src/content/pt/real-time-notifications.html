@@ -16,6 +16,8 @@ menu:
 	<pre><code>{"channel":"orders","data":{"id":123,"status":"created"}}</code></pre>
 	<p>Se o payload for texto, ele é encapsulado como string em <code>data</code>.</p>
 
+	<p>Um stream aberto com um JWT é fechado quando o token expira; ligue-se novamente com um token novo.</p>
+
 	<div class="warning">
 		<h3>Os canais não são restritos por função (role)</h3>
 		<p>Ao contrário dos endpoints JSON-RPC e MCP, o SSE <strong>não</strong> aplica <code>SET LOCAL ROLE</code>

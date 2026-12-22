@@ -53,10 +53,10 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           # golangci-lint v2 (config format is v2 — see .golangci.yml).
-          # Must be built with a Go version >= the go.mod `go` directive (1.26.0),
+          # Must be built with a Go version >= the go.mod `go` directive (1.26.10),
           # otherwise golangci-lint refuses to run ("Go language version ... is
           # lower than the targeted Go version").
-          version: v2.13.2
+          version: v2.15.0
 
       - name: Run govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

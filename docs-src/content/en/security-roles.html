@@ -168,6 +168,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Only trusted roles may create functions</h3>
+		<p>For JWT and API-token calls the database session belongs to the service role, and <code>SET LOCAL ROLE</code> only switches to the caller. A function body can undo that switch (<code>RESET ROLE</code>) and continue as the service role, or as any role the service role may switch to. Grant <code>CREATE</code> on a schema only to roles you trust as much as the gateway itself, and give end-user roles <code>EXECUTE</code> only.</p>
+	</div>
+
 	<h3 id="rate-limiting">Brute-Force Protection</h3>
 	<p><code>LOGIN_RATE_LIMIT</code> and <code>LOGIN_RATE_LIMIT_PER_IP</code> apply to every authentication method,
 		on every endpoint (JSON-RPC, MCP, SSE, OpenAPI):</p>

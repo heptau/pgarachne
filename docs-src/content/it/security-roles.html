@@ -170,6 +170,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Solo i ruoli fidati devono creare funzioni</h3>
+		<p>Nelle chiamate con JWT o token API la sessione del database appartiene al ruolo di servizio e <code>SET LOCAL ROLE</code> passa soltanto al ruolo del chiamante. Il corpo di una funzione può annullare questo passaggio (<code>RESET ROLE</code>) e proseguire come ruolo di servizio o come qualsiasi ruolo a cui esso può passare. Concedete <code>CREATE</code> su uno schema solo ai ruoli di cui vi fidate quanto del gateway stesso, e ai ruoli degli utenti finali soltanto <code>EXECUTE</code>.</p>
+	</div>
+
 	<h3 id="rate-limiting">Protezione dal brute force</h3>
 	<p><code>LOGIN_RATE_LIMIT</code> e <code>LOGIN_RATE_LIMIT_PER_IP</code> si applicano a ogni metodo di
 		autenticazione, su ogni endpoint (JSON-RPC, MCP, SSE, OpenAPI):</p>

@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path"
@@ -22,6 +23,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -358,60 +360,16 @@ func (s *Server) buildMetricsRouter() http.Handler {
 	return mux
 }
 
-func (s *Server) authenticateToken(c *gin.Context, db *sql.DB, databaseName string) (string, string, int) {
-	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" {
-		recordAuthResult("unknown", "missing_header")
-		return "", "Authorization header is missing", http.StatusUnauthorized
-	}
-
-	parts := strings.SplitN(authHeader, " ", 2)
-	if len(parts) != 2 {
-		recordAuthResult("unknown", "malformed_header")
-		return "", "Authorization header is malformed", http.StatusUnauthorized
-	}
-
-	authType := parts[0]
-	tokenString := parts[1]
-
-	// 1. Try JWT (only when JWT_SECRET is configured; otherwise Bearer values
-	// can only be long-lived API tokens).
-	if s.jwtEnabled() && strings.EqualFold(authType, "bearer") {
-		claims, err := s.jwtSign.Parse(s.Cfg.JWTSecret, tokenString)
-		if err == nil {
-			if claims.DBName != databaseName {
-				slog.Warn("JWT token used for wrong database", "token_db", claims.DBName, "requested_db", databaseName)
-				recordAuthResult("jwt", "wrong_db")
-				return "", "Invalid token for this database", http.StatusUnauthorized
-			}
-			recordAuthResult("jwt", "success")
-			return claims.DBRole, "", 0
-		}
-		recordAuthResult("jwt", "invalid")
-	}
-
-	// 2. Try Long-lived API Token
-	query := `SELECT current_catalog, pgarachne.verify_api_token($1)`
-
-	var (
-		currentCatalog string
-		nullRole       sql.NullString
-	)
-	err := db.QueryRowContext(c.Request.Context(), query, tokenString).Scan(&currentCatalog, &nullRole)
-
-	if err == nil && nullRole.Valid {
-		if currentCatalog != databaseName {
-			slog.Warn("API token used for wrong database", "token_db", currentCatalog, "requested_db", databaseName)
-			recordAuthResult("api_token", "wrong_db")
-			return "", "Invalid token for this database", http.StatusUnauthorized
-		}
-
-		recordAuthResult("api_token", "success")
-		return nullRole.String, "", 0
-	}
-
-	recordAuthResult("api_token", "invalid")
-	return "", "Invalid or expired token", http.StatusUnauthorized
+// callerIdentity is the result of a successful authentication.
+type callerIdentity struct {
+	// db is the pool to execute on. It is nil for Basic credentials verified
+	// by authenticateCaller, which never touches the per-user pool cache.
+	db *sql.DB
+	// role is the role to SET LOCAL ROLE to; empty for Basic credentials,
+	// where the connection is already authenticated as the user.
+	role string
+	// expiresAt is when a JWT stops being valid; zero for other methods.
+	expiresAt time.Time
 }
 
 // authFailure carries the HTTP status and public-facing message for an
@@ -426,9 +384,14 @@ type authFailure struct {
 
 func (e *authFailure) Error() string { return e.message }
 
+const (
+	msgAuthThrottled = "Too many failed authentication attempts. Please try again later."
+	msgBadToken      = "Invalid or expired token" //nolint:gosec // G101: an error message, not a credential
+)
+
 // authenticateForDatabase resolves the authenticated execution context for
-// databaseName using the three-mode logic shared by /jsonrpc and
-// /openapi.json: Basic direct-connection auth, Bearer JWT, or API token.
+// databaseName using the three-mode logic shared by all endpoints that run
+// SQL as the caller: Basic direct-connection auth, Bearer JWT, or API token.
 //
 // On success it returns the DB handle to execute on and the role to
 // SET LOCAL ROLE to (empty string for direct auth, where the connection is
@@ -442,30 +405,31 @@ func (e *authFailure) Error() string { return e.message }
 // login endpoint (POST /{prefix}/{database}/token) uses. Only failures are counted here, because every
 // request carries credentials; once a budget is exhausted the request is
 // rejected with 429 before the credentials are checked at all.
+//
+// Basic credentials may be answered from the per-user pool cache, i.e.
+// without PostgreSQL re-checking the password. That is only safe when the
+// caller goes on to use execDB. Endpoints that merely need to know who the
+// caller is must use authenticateCaller instead.
 func (s *Server) authenticateForDatabase(c *gin.Context, databaseName string) (execDB *sql.DB, dbRole string, err error) {
-	clientIP := c.ClientIP()
+	id, err := s.authenticate(c, databaseName, false)
+	return id.db, id.role, err
+}
+
+// authenticateCaller is authenticateForDatabase for endpoints that do not run
+// SQL on the caller's own connection (SSE, passkey registration and
+// management). Basic credentials are always verified against PostgreSQL with
+// a new connection: a cached pool would keep accepting a password that has
+// since been changed or revoked.
+func (s *Server) authenticateCaller(c *gin.Context, databaseName string) (callerIdentity, error) {
+	return s.authenticate(c, databaseName, true)
+}
+
+func (s *Server) authenticate(c *gin.Context, databaseName string, verifyPassword bool) (callerIdentity, error) {
+	clientIP := rateLimitIP(c)
 	authHeader := c.GetHeader("Authorization")
 
 	if username, password, ok := parseBasicAuth(authHeader); ok {
-		// Direct credential auth: validate size then open/reuse a user pool.
-		if len(username) == 0 || len(username) > MaxLoginLength || len(password) > MaxPasswordLength {
-			recordAuthResult("direct", "malformed")
-			return nil, "", &authFailure{http.StatusUnauthorized, "Invalid credentials"}
-		}
-		if s.authThrottled(clientIP, username) {
-			recordAuthResult("direct", "rate_limited")
-			return nil, "", &authFailure{http.StatusTooManyRequests, "Too many failed authentication attempts. Please try again later."}
-		}
-		userDB, dbErr := database.GetUserConnection(s.Cfg, databaseName, username, password)
-		if dbErr != nil {
-			slog.Warn("Direct authentication failed", "user", username, "database", databaseName, "error", dbErr)
-			s.recordAuthFailure(clientIP, username)
-			recordAuthResult("direct", "invalid")
-			return nil, "", &authFailure{http.StatusUnauthorized, "Invalid credentials"}
-		}
-		recordAuthResult("direct", "success")
-		// dbRole stays "" — SET LOCAL ROLE is skipped by callers.
-		return userDB, "", nil
+		return s.authenticateBasic(c, clientIP, databaseName, username, password, verifyPassword)
 	}
 
 	// Reject header-less requests before touching the database, so an
@@ -473,25 +437,152 @@ func (s *Server) authenticateForDatabase(c *gin.Context, databaseName string) (e
 	// database names.
 	if authHeader == "" {
 		recordAuthResult("unknown", "missing_header")
-		return nil, "", &authFailure{http.StatusUnauthorized, "Authorization header is missing"}
+		return callerIdentity{}, &authFailure{http.StatusUnauthorized, "Authorization header is missing"}
 	}
 	if s.authThrottled(clientIP, "") {
 		recordAuthResult("unknown", "rate_limited")
-		return nil, "", &authFailure{http.StatusTooManyRequests, "Too many failed authentication attempts. Please try again later."}
+		return callerIdentity{}, &authFailure{http.StatusTooManyRequests, msgAuthThrottled}
 	}
 
-	// JWT / API token auth.
-	sysDB, dbErr := database.GetConnection(s.Cfg, databaseName)
-	if dbErr != nil {
-		slog.Error("Database connection failed", "database", databaseName, "error", dbErr)
-		return nil, "", &authFailure{http.StatusServiceUnavailable, "Database connection failed"}
+	id, failure := s.authenticateToken(c, databaseName, authHeader)
+	if failure != nil {
+		// 503 is an infrastructure problem, not a failed attempt.
+		if failure.status != http.StatusServiceUnavailable {
+			s.recordAuthFailure(clientIP)
+		}
+		return callerIdentity{}, failure
 	}
-	role, errMsg, status := s.authenticateToken(c, sysDB, databaseName)
-	if errMsg != "" {
-		s.recordAuthFailure(clientIP, "")
-		return nil, "", &authFailure{status, errMsg}
+	return id, nil
+}
+
+// authenticateBasic checks HTTP Basic credentials. With verifyPassword the
+// password is always checked by PostgreSQL and no pool is cached or returned.
+func (s *Server) authenticateBasic(c *gin.Context, clientIP, databaseName, username, password string, verifyPassword bool) (callerIdentity, error) {
+	throttled := func() (callerIdentity, error) {
+		recordAuthResult("direct", "rate_limited")
+		return callerIdentity{}, &authFailure{http.StatusTooManyRequests, msgAuthThrottled}
 	}
-	return sysDB, role, nil
+
+	// Direct credential auth: validate size then open/reuse a user pool.
+	if len(username) == 0 || len(username) > MaxLoginLength || len(password) > MaxPasswordLength {
+		recordAuthResult("direct", "malformed")
+		return callerIdentity{}, &authFailure{http.StatusUnauthorized, "Invalid credentials"}
+	}
+	if s.authThrottled(clientIP, username) {
+		return throttled()
+	}
+	if !verifyPassword {
+		if db, ok := database.CachedUserConnection(databaseName, username, password); ok {
+			recordAuthResult("direct", "success")
+			return callerIdentity{db: db}, nil
+		}
+	}
+
+	// From here on the password is a guess until PostgreSQL confirms it, so
+	// the attempt has to hold a slot of the failure budget while in flight.
+	finish, ok := s.beginAuthAttempt(c.Request.Context(), clientIP, username)
+	if !ok {
+		return throttled()
+	}
+	var (
+		db  *sql.DB
+		err error
+	)
+	if verifyPassword {
+		err = database.VerifyCredentials(c.Request.Context(), s.Cfg, databaseName, username, password)
+	} else {
+		db, err = database.GetUserConnection(s.Cfg, databaseName, username, password)
+	}
+	finish(err != nil)
+	if err != nil {
+		slog.Warn("Direct authentication failed", "user", username, "database", databaseName, "error", err)
+		recordAuthResult("direct", "invalid")
+		return callerIdentity{}, &authFailure{http.StatusUnauthorized, "Invalid credentials"}
+	}
+	recordAuthResult("direct", "success")
+	// role stays "" — SET LOCAL ROLE is skipped by callers.
+	return callerIdentity{db: db}, nil
+}
+
+// authenticateToken checks a JWT or a long-lived API token. A JWT is verified
+// before any database connection is opened.
+func (s *Server) authenticateToken(c *gin.Context, databaseName, authHeader string) (callerIdentity, *authFailure) {
+	authType, tokenString, ok := strings.Cut(authHeader, " ")
+	if !ok {
+		recordAuthResult("unknown", "malformed_header")
+		return callerIdentity{}, &authFailure{http.StatusUnauthorized, "Authorization header is malformed"}
+	}
+
+	// 1. Try JWT (only when JWT_SECRET is configured; otherwise Bearer values
+	// can only be long-lived API tokens).
+	var id callerIdentity
+	if s.jwtEnabled() && strings.EqualFold(authType, "bearer") {
+		claims, err := s.jwtSign.Parse(s.Cfg.JWTSecret, tokenString)
+		if err == nil {
+			if claims.DBName != databaseName {
+				slog.Warn("JWT token used for wrong database", "token_db", claims.DBName, "requested_db", databaseName)
+				recordAuthResult("jwt", "wrong_db")
+				return callerIdentity{}, &authFailure{http.StatusUnauthorized, "Invalid token for this database"}
+			}
+			id.role, id.expiresAt = claims.DBRole, claims.ExpiresAt
+		} else {
+			recordAuthResult("jwt", "invalid")
+		}
+	}
+
+	db, err := database.GetConnection(s.Cfg, databaseName)
+	if err != nil {
+		// Without a valid JWT the caller is anonymous: "no such database"
+		// must look exactly like a bad token (and cost as much), or the
+		// endpoint could be used to enumerate database names.
+		if id.role == "" && isDatabaseRefusedError(err) {
+			slog.Warn("Token presented for an unavailable database", "database", databaseName, "error", err)
+			recordAuthResult("api_token", "invalid")
+			return callerIdentity{}, &authFailure{http.StatusUnauthorized, msgBadToken}
+		}
+		slog.Error("Database connection failed", "database", databaseName, "error", err)
+		return callerIdentity{}, &authFailure{http.StatusServiceUnavailable, "Database connection failed"}
+	}
+	id.db = db
+	if id.role != "" {
+		recordAuthResult("jwt", "success")
+		return id, nil
+	}
+
+	// 2. Try Long-lived API Token
+	var (
+		currentCatalog string
+		nullRole       sql.NullString
+	)
+	err = db.QueryRowContext(c.Request.Context(),
+		`SELECT current_catalog, pgarachne.verify_api_token($1)`, tokenString).Scan(&currentCatalog, &nullRole)
+	if err != nil || !nullRole.Valid {
+		recordAuthResult("api_token", "invalid")
+		return callerIdentity{}, &authFailure{http.StatusUnauthorized, msgBadToken}
+	}
+	if currentCatalog != databaseName {
+		slog.Warn("API token used for wrong database", "token_db", currentCatalog, "requested_db", databaseName)
+		recordAuthResult("api_token", "wrong_db")
+		return callerIdentity{}, &authFailure{http.StatusUnauthorized, "Invalid token for this database"}
+	}
+	recordAuthResult("api_token", "success")
+	id.role = nullRole.String
+	return id, nil
+}
+
+// isDatabaseRefusedError reports whether PostgreSQL is up but refuses the
+// service role this particular database: it does not exist (3D000), CONNECT is
+// not granted (42501), or pg_hba.conf has no matching entry (28000).
+func isDatabaseRefusedError(err error) bool {
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) {
+		return false
+	}
+	switch pqErr.Code {
+	case "3D000", "42501", "28000":
+		return true
+	}
+	return false
 }
 
 // jwtEnabled reports whether JWT sessions are configured. Without
@@ -502,9 +593,8 @@ func (s *Server) jwtEnabled() bool {
 }
 
 func (s *Server) handleFunctionCall(c *gin.Context) {
-	databaseName := c.Param("database")
-
-	if !isSafeDatabaseName(databaseName) {
+	databaseName, ok := parseDatabaseName(c.Param("database"))
+	if !ok {
 		c.JSON(http.StatusBadRequest, JSONRPCResponse{Error: &JSONRPCError{Message: "Invalid database name"}})
 		return
 	}
@@ -660,8 +750,8 @@ func (s *Server) handleFunctionCall(c *gin.Context) {
 // and username, LOGIN_RATE_LIMIT_PER_IP), checked before the credentials are
 // used. The response is never cacheable.
 func (s *Server) handleToken(c *gin.Context) {
-	databaseName := c.Param("database")
-	if !isSafeDatabaseName(databaseName) {
+	databaseName, ok := parseDatabaseName(c.Param("database"))
+	if !ok {
 		jsonError(c, http.StatusBadRequest, 0, "Invalid database name")
 		return
 	}
@@ -693,39 +783,18 @@ func (s *Server) handleToken(c *gin.Context) {
 	// Per-IP check first: it has the higher limit, and checking it before the
 	// per-(IP, username) limiter means a spraying attacker burns the IP budget
 	// even when each individual username is below its own limit.
-	if s.ipLoginLimiter != nil && !s.ipLoginLimiter.Allow(c.ClientIP()) {
+	if s.ipLoginLimiter != nil && !s.ipLoginLimiter.Allow(rateLimitIP(c)) {
 		recordLoginResult("rate_limited")
 		jsonError(c, http.StatusTooManyRequests, 0, "Too many login attempts. Please try again later.")
 		return
 	}
-	if s.loginLimiter != nil && !s.loginLimiter.Allow(c.ClientIP()+"|"+login) {
+	if s.loginLimiter != nil && !s.loginLimiter.Allow(rateLimitIP(c)+"|"+login) {
 		recordLoginResult("rate_limited")
 		jsonError(c, http.StatusTooManyRequests, 0, "Too many login attempts. Please try again later.")
 		return
 	}
 
-	connStr := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s %s",
-		s.Cfg.DBHost,
-		s.Cfg.DBPort,
-		config.QuoteConninfoValue(login),
-		config.QuoteConninfoValue(password),
-		config.QuoteConninfoValue(databaseName),
-		s.Cfg.DBSSLParams(),
-	)
-
-	tempDB, err := sql.Open("postgres", connStr)
-	if err != nil {
-		slog.Error("Failed to open verification connection", "error", err)
-		recordLoginResult("error")
-		jsonError(c, http.StatusInternalServerError, 0, "Internal authentication error")
-		return
-	}
-	defer tempDB.Close()
-
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
-	defer cancel()
-
-	if err := tempDB.PingContext(ctx); err != nil {
+	if err := database.VerifyCredentials(c.Request.Context(), s.Cfg, databaseName, login, password); err != nil {
 		slog.Warn("Authentication failed", "user", login, "error", err)
 		recordLoginResult("invalid")
 		jsonError(c, http.StatusUnauthorized, 0, "Invalid login or password")
@@ -791,8 +860,8 @@ func (s *Server) handleOpenAPISpecYAML(c *gin.Context) {
 }
 
 func (s *Server) handleOpenAPISpecFormat(c *gin.Context, defaultFormat string) {
-	databaseName := c.Param("database")
-	if !isSafeDatabaseName(databaseName) {
+	databaseName, ok := parseDatabaseName(c.Param("database"))
+	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid database name"})
 		return
 	}
@@ -918,10 +987,23 @@ func isUndefinedFunctionError(err error) bool {
 }
 
 func isSafeDatabaseName(name string) bool {
-	if name == "" {
-		return false
+	_, ok := parseDatabaseName(name)
+	return ok
+}
+
+// parseDatabaseName validates the {database} URL segment and returns the
+// actual database name: a plain identifier as is, a quoted identifier
+// ("my-db", sent as %22my-db%22) with the quotes removed. Control characters
+// are refused: lib/pq writes connection parameters NUL-terminated, so a NUL
+// in the name would start a new, caller-chosen startup parameter.
+func parseDatabaseName(raw string) (string, bool) {
+	if pgIdentRe.MatchString(raw) {
+		return raw, true
 	}
-	return pgIdentRe.MatchString(name) || pgQuotedIdentRe.MatchString(name)
+	if !pgQuotedIdentRe.MatchString(raw) || strings.ContainsFunc(raw, unicode.IsControl) {
+		return "", false
+	}
+	return strings.ReplaceAll(raw[1:len(raw)-1], `""`, `"`), true
 }
 
 // buildFunctionQuery returns the SQL query string for calling a JSON-RPC
@@ -1043,6 +1125,11 @@ func parseBasicAuth(header string) (username, password string, ok bool) {
 		return "", "", false
 	}
 	pair := string(payload)
+	// No PostgreSQL login or password can contain a NUL, and lib/pq would
+	// send what follows it as a separate startup parameter.
+	if strings.IndexByte(pair, 0) >= 0 {
+		return "", "", false
+	}
 	idx := strings.IndexByte(pair, ':')
 	if idx < 0 {
 		return "", "", false
@@ -1081,6 +1168,11 @@ type loginLimiter struct {
 	maxEntries  int
 	entries     map[string][]time.Time
 	lastCleanup time.Time
+
+	// inflight counts attempts started with Begin whose outcome is not known
+	// yet; released is closed and replaced whenever one of them finishes.
+	inflight map[string]int
+	released chan struct{}
 }
 
 func newLoginLimiter(limit int, window time.Duration) *loginLimiter {
@@ -1089,6 +1181,8 @@ func newLoginLimiter(limit int, window time.Duration) *loginLimiter {
 		window:     window,
 		maxEntries: 100_000,
 		entries:    make(map[string][]time.Time),
+		inflight:   make(map[string]int),
+		released:   make(chan struct{}),
 	}
 }
 
@@ -1184,6 +1278,115 @@ func (l *loginLimiter) RecordFailure(key string) {
 	l.entries[key] = append(kept, now)
 }
 
+// Begin reserves a slot for an attempt whose outcome is not known yet, so that
+// parallel guesses cannot all pass Blocked before the first failure is
+// recorded. Recorded failures plus attempts in flight never exceed the limit:
+// when they would, Begin waits for an attempt to finish rather than rejecting
+// it, because a burst of valid first requests must not be throttled. It
+// returns false when the budget is used up or ctx ends first. Every successful
+// Begin must be followed by exactly one End.
+func (l *loginLimiter) Begin(ctx context.Context, key string) bool {
+	for {
+		l.mu.Lock()
+		cutoff := time.Now().Add(-l.window)
+		entries, exists := l.entries[key]
+		failures := 0
+		for _, t := range entries {
+			if t.After(cutoff) {
+				failures++
+			}
+		}
+		if failures >= l.limit ||
+			(!exists && l.maxEntries > 0 && len(l.entries) >= l.maxEntries) {
+			l.mu.Unlock()
+			return false
+		}
+		if failures+l.inflight[key] < l.limit {
+			l.inflight[key]++
+			l.mu.Unlock()
+			return true
+		}
+		released := l.released
+		l.mu.Unlock()
+
+		select {
+		case <-released:
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// End releases the slot taken by Begin, recording a failure if the attempt
+// failed.
+func (l *loginLimiter) End(key string, failed bool) {
+	if failed {
+		// Before the slot is released, so a waiter cannot slip in between.
+		l.RecordFailure(key)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.inflight[key]--; l.inflight[key] <= 0 {
+		delete(l.inflight, key)
+	}
+	close(l.released)
+	l.released = make(chan struct{})
+}
+
+// authAttemptWait bounds how long a request waits for other attempts with the
+// same key to finish before it is answered with 429.
+const authAttemptWait = 10 * time.Second
+
+// beginAuthAttempt reserves a slot in the per-IP and per-(IP, username)
+// failure budgets. On success the caller must call finish exactly once with
+// the outcome.
+func (s *Server) beginAuthAttempt(ctx context.Context, clientIP, username string) (finish func(failed bool), ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, authAttemptWait)
+	defer cancel()
+
+	userKey := clientIP + "|" + username
+	if s.ipLoginLimiter != nil && !s.ipLoginLimiter.Begin(ctx, clientIP) {
+		return nil, false
+	}
+	if s.loginLimiter != nil && !s.loginLimiter.Begin(ctx, userKey) {
+		if s.ipLoginLimiter != nil {
+			s.ipLoginLimiter.End(clientIP, false)
+		}
+		return nil, false
+	}
+	return func(failed bool) {
+		if s.loginLimiter != nil {
+			s.loginLimiter.End(userKey, failed)
+		}
+		if s.ipLoginLimiter != nil {
+			s.ipLoginLimiter.End(clientIP, failed)
+		}
+	}, true
+}
+
+// rateLimitIP is the client address used as a rate-limit key.
+func rateLimitIP(c *gin.Context) string { return rateLimitKey(c.ClientIP()) }
+
+// rateLimitKey reduces an IPv6 address to its /64 network: a single host
+// normally controls a whole /64, so per-address limits could be sidestepped by
+// changing the address for every attempt. IPv4 addresses (also IPv4-mapped
+// ones) are used as they are.
+func rateLimitKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
+}
+
 // authThrottled reports whether credential attempts from clientIP (and, when
 // username is non-empty, for that username from clientIP) are currently
 // blocked by LOGIN_RATE_LIMIT / LOGIN_RATE_LIMIT_PER_IP.
@@ -1198,13 +1401,10 @@ func (s *Server) authThrottled(clientIP, username string) bool {
 }
 
 // recordAuthFailure charges a failed credential attempt against the per-IP
-// budget and, when username is non-empty, the per-(IP, username) budget.
-func (s *Server) recordAuthFailure(clientIP, username string) {
+// budget. Attempts with a username go through beginAuthAttempt instead.
+func (s *Server) recordAuthFailure(clientIP string) {
 	if s.ipLoginLimiter != nil {
 		s.ipLoginLimiter.RecordFailure(clientIP)
-	}
-	if username != "" && s.loginLimiter != nil {
-		s.loginLimiter.RecordFailure(clientIP + "|" + username)
 	}
 }
 

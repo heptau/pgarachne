@@ -24,6 +24,9 @@ const DefaultClockSkew = 30 * time.Second
 type Claims struct {
 	DBRole string
 	DBName string
+	// ExpiresAt is the moment Parse starts rejecting the token (the exp claim
+	// plus the configured leeway). Long-lived streams end at this point.
+	ExpiresAt time.Time
 }
 
 // Options bundles the optional hardening parameters that production
@@ -151,7 +154,8 @@ func (s *Signer) Parse(secret, tokenString string) (*Claims, error) {
 		return nil, fmt.Errorf("%w: missing db_role or db_name claim", ErrInvalidToken)
 	}
 
-	return &Claims{DBRole: dbRole, DBName: dbName}, nil
+	exp, _ := numericClaim(claims, "exp") // presence checked by checkTimeBounds
+	return &Claims{DBRole: dbRole, DBName: dbName, ExpiresAt: time.Unix(exp, 0).Add(s.leeway())}, nil
 }
 
 func (s *Signer) checkIssuer(claims jwt.MapClaims) error {
@@ -195,10 +199,7 @@ func (s *Signer) checkAudience(claims jwt.MapClaims) error {
 // tokens without an expiry are effectively eternal, which is never what
 // the caller wants.
 func (s *Signer) checkTimeBounds(claims jwt.MapClaims) error {
-	leeway := s.opts.Leeway
-	if leeway == 0 {
-		leeway = DefaultClockSkew
-	}
+	leeway := s.leeway()
 	now := s.now()
 
 	exp, ok := numericClaim(claims, "exp")
@@ -234,6 +235,13 @@ func numericClaim(claims jwt.MapClaims, key string) (int64, bool) {
 		return v, true
 	}
 	return 0, false
+}
+
+func (s *Signer) leeway() time.Duration {
+	if s.opts.Leeway == 0 {
+		return DefaultClockSkew
+	}
+	return s.opts.Leeway
 }
 
 func (s *Signer) now() time.Time {

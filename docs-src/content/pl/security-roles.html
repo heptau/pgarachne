@@ -169,6 +169,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Funkcje powinny tworzyć tylko zaufane role</h3>
+		<p>Przy wywołaniach z JWT lub tokenem API sesja bazy danych należy do roli serwisowej, a <code>SET LOCAL ROLE</code> jedynie przełącza ją na rolę wywołującego. Treść funkcji może cofnąć to przełączenie (<code>RESET ROLE</code>) i działać dalej jako rola serwisowa albo dowolna rola, na którą rola serwisowa może się przełączyć. Uprawnienie <code>CREATE</code> do schematu nadawaj tylko rolom, którym ufasz tak samo jak samej bramie, a rolom użytkowników końcowych wyłącznie <code>EXECUTE</code>.</p>
+	</div>
+
 	<h3 id="rate-limiting">Ochrona przed atakami brute-force</h3>
 	<p><code>LOGIN_RATE_LIMIT</code> i <code>LOGIN_RATE_LIMIT_PER_IP</code> dotyczą każdej metody uwierzytelniania,
 		na każdym endpoincie (JSON-RPC, MCP, SSE, OpenAPI):</p>

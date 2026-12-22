@@ -21,6 +21,8 @@ curl -N "http://localhost:8080/db/my_database/sse?channels=orders,users" \
 	<pre><code>{"channel":"orders","data":{"id":123,"status":"created"}}</code></pre>
 	<p>Якщо вміст є звичайним текстом, він обгортається як рядок у <code>data</code>.</p>
 
+	<p>Потік, відкритий за допомогою JWT, закривається після завершення терміну дії токена; підключіться знову з новим токеном.</p>
+
 	<div class="warning">
 		<h3>Канали не обмежені за роллю</h3>
 		<p>На відміну від endpoint'ів JSON-RPC та MCP, SSE <strong>не</strong> застосовує

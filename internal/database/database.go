@@ -183,6 +183,49 @@ func peekHealthyPool(dbName string) (*sql.DB, bool) {
 	return db, true
 }
 
+func userConnStr(cfg *config.Config, dbName, username, password string) string {
+	return fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s %s",
+		cfg.DBHost,
+		cfg.DBPort,
+		config.QuoteConninfoValue(username),
+		config.QuoteConninfoValue(password),
+		config.QuoteConninfoValue(dbName),
+		cfg.DBSSLParams(),
+	)
+}
+
+// VerifyCredentials checks a login and password against PostgreSQL by opening
+// a new connection and closing it again. Unlike GetUserConnection it never
+// answers from the pool cache, so a changed or revoked password is refused
+// immediately.
+func VerifyCredentials(ctx context.Context, cfg *config.Config, dbName, username, password string) error {
+	db, err := sql.Open("postgres", userConnStr(cfg, dbName, username, password))
+	if err != nil {
+		return fmt.Errorf("failed to open verification connection: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return db.PingContext(ctx)
+}
+
+// CachedUserConnection returns the pool GetUserConnection cached for exactly
+// these credentials, if any. The password was valid when the pool was created,
+// not necessarily now: only PostgreSQL accepting a query on the returned pool
+// proves that it still is.
+func CachedUserConnection(dbName, username, password string) (*sql.DB, bool) {
+	key := directPoolKey(dbName, username, password)
+	directPoolsMu.RLock()
+	defer directPoolsMu.RUnlock()
+	entry, ok := directPools[key]
+	if !ok {
+		return nil, false
+	}
+	entry.touch()
+	return entry.db, true
+}
+
 // GetUserConnection returns a pooled *sql.DB authenticated directly as username
 // with the supplied password. It is used for the Basic-Auth direct-credential
 // mode where the caller connects as themselves rather than having PgArachne
@@ -196,24 +239,12 @@ func peekHealthyPool(dbName string) (*sql.DB, bool) {
 // The short lifetime bounds the window in which connections authenticated
 // before a password change remain valid.
 func GetUserConnection(cfg *config.Config, dbName, username, password string) (*sql.DB, error) {
+	if db, ok := CachedUserConnection(dbName, username, password); ok {
+		return db, nil
+	}
 	key := directPoolKey(dbName, username, password)
 
-	directPoolsMu.RLock()
-	if entry, ok := directPools[key]; ok {
-		entry.touch()
-		directPoolsMu.RUnlock()
-		return entry.db, nil
-	}
-	directPoolsMu.RUnlock()
-
-	connStr := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s %s",
-		cfg.DBHost,
-		cfg.DBPort,
-		config.QuoteConninfoValue(username),
-		config.QuoteConninfoValue(password),
-		config.QuoteConninfoValue(dbName),
-		cfg.DBSSLParams(),
-	)
+	connStr := userConnStr(cfg, dbName, username, password)
 
 	db, err := sql.Open("postgres", connStr)
 	if err != nil {

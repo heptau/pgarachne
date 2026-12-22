@@ -143,10 +143,15 @@ DECLARE
 BEGIN
 	input_hash := encode(digest(input_raw_token, 'sha256'), 'hex');
 
-	SELECT role INTO found_role
-	FROM pgarachne.api_tokens
-	WHERE token_hash = input_hash
-		AND (valid_to IS NULL OR valid_to > NOW());
+	-- A role past its VALID UNTIL cannot log in with a password; its tokens
+	-- must not outlive it either. NOLOGIN roles are accepted on purpose: a role
+	-- reachable only through the gateway is a common, legitimate setup.
+	SELECT t.role INTO found_role
+	FROM pgarachne.api_tokens t
+	JOIN pg_catalog.pg_roles r ON r.rolname = t.role
+	WHERE t.token_hash = input_hash
+		AND (t.valid_to IS NULL OR t.valid_to > NOW())
+		AND (r.rolvaliduntil IS NULL OR r.rolvaliduntil > NOW());
 
 	RETURN found_role;
 END;
@@ -182,6 +187,29 @@ $$;
 
 COMMENT ON FUNCTION pgarachne.api_prefix() IS 'Returns the API path prefix (first URL segment) used by the running PgArachne instance.';
 GRANT EXECUTE ON FUNCTION pgarachne.api_prefix() TO public;
+
+
+-- =============================================================================
+-- Function: pgarachne.database_url_segment
+-- Description: The current database name as the {database} segment of a
+--              gateway URL. Plain identifiers are used as they are; any other
+--              name (my-db) must be sent as a quoted identifier, with the
+--              quotes percent-encoded (%22my-db%22).
+-- =============================================================================
+CREATE OR REPLACE FUNCTION pgarachne.database_url_segment()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+AS $$
+	SELECT CASE
+		WHEN current_catalog::text ~ '^[A-Za-z_][A-Za-z0-9_$]*$' THEN current_catalog::text
+		ELSE '%22' || replace(replace(replace(current_catalog::text,
+			'%', '%25'), '"', '%22%22'), ' ', '%20') || '%22'
+	END;
+$$;
+
+COMMENT ON FUNCTION pgarachne.database_url_segment() IS 'Returns the current database name in the form used in PgArachne endpoint URLs.';
+GRANT EXECUTE ON FUNCTION pgarachne.database_url_segment() TO public;
 
 
 -- =============================================================================
@@ -254,7 +282,7 @@ BEGIN
 		),
 		'http_method', 'POST',
 		'kind', CASE WHEN af.is_file THEN 'file' ELSE 'rpc' END,
-        'endpoint', '/' || pgarachne.api_prefix() || '/' || current_catalog ||
+        'endpoint', '/' || pgarachne.api_prefix() || '/' || pgarachne.database_url_segment() ||
 			CASE WHEN af.is_file THEN '/file' ELSE '/jsonrpc' END
 	)) INTO result
 	FROM api_functions af;
@@ -334,7 +362,7 @@ BEGIN
     FROM jsonb_array_elements(rpc_methods)
     WITH ORDINALITY AS t(method_entry, ord);
 
-    path_template := '/' || pgarachne.api_prefix() || '/' || CURRENT_CATALOG || '/jsonrpc';
+    path_template := '/' || pgarachne.api_prefix() || '/' || pgarachne.database_url_segment() || '/jsonrpc';
 
     -- One native `paths` entry per exposed method, at a virtual
     -- /rpc/{method} address. These paths do not exist as real HTTP
@@ -347,7 +375,7 @@ BEGIN
     -- which need no escaping as either a jsonb object key or an
     -- OpenAPI path segment.
     SELECT COALESCE(jsonb_object_agg(
-        '/' || pgarachne.api_prefix() || '/' || CURRENT_CATALOG || '/rpc/' || (method_entry->>'method'),
+        '/' || pgarachne.api_prefix() || '/' || pgarachne.database_url_segment() || '/rpc/' || (method_entry->>'method'),
         jsonb_build_object(
             'post', jsonb_build_object(
                 'operationId', replace(method_entry->>'method', '.', '_'),
@@ -401,7 +429,7 @@ BEGIN
     -- Real POST /file operation, present only when the caller may execute at
     -- least one file function. Responses are binary (a single file in its own
     -- media type, or application/zip); errors are always JSON.
-    file_path := '/' || pgarachne.api_prefix() || '/' || CURRENT_CATALOG || '/file';
+    file_path := '/' || pgarachne.api_prefix() || '/' || pgarachne.database_url_segment() || '/file';
     file_paths := CASE WHEN jsonb_array_length(file_methods) = 0 THEN '{}'::jsonb ELSE
         jsonb_build_object(file_path, jsonb_build_object('post', jsonb_build_object(
             'summary',     'Download a file or ZIP produced by a database function',

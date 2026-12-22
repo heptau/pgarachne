@@ -168,6 +168,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Funkce smějí vytvářet jen důvěryhodné role</h3>
+		<p>Při volání přes JWT a API token patří databázová relace servisní roli a <code>SET LOCAL ROLE</code> ji jen přepne na volajícího. Tělo funkce může toto přepnutí zrušit (<code>RESET ROLE</code>) a pokračovat jako servisní role nebo jako kterákoli role, na kterou se servisní role smí přepnout. Oprávnění <code>CREATE</code> na schéma proto dávejte jen rolím, kterým důvěřujete stejně jako samotné bráně, a rolím koncových uživatelů udělujte pouze <code>EXECUTE</code>.</p>
+	</div>
+
 	<h3 id="rate-limiting">Ochrana proti útokům hrubou silou</h3>
 	<p><code>LOGIN_RATE_LIMIT</code> a <code>LOGIN_RATE_LIMIT_PER_IP</code> platí pro všechny metody autentizace,
 		na všech endpointech (JSON-RPC, MCP, SSE, OpenAPI):</p>

@@ -7,6 +7,29 @@ Dates are the day the corresponding Git tag was created (UTC).
 
 ## [Unreleased]
 
+**Upgrading:** re-apply `sql/schema.sql` (and `sql/universal_table_access.sql` if you use it).
+
+### Security
+
+- **A changed or revoked password kept working for passkey registration, passkey management and SSE.** These endpoints only need to know who the caller is, but accepted HTTP Basic credentials from the in-memory pool cache without asking PostgreSQL again, so anyone knowing the old password could still enrol a passkey (permanent access) after a password rotation until PgArachne was restarted. They now verify the password with a new connection on every request (`authenticateCaller`, `database.VerifyCredentials`). After a password rotation done because of a leak, review `pgarachne.webauthn_credentials` for unexpected entries.
+- Parallel requests could exceed `LOGIN_RATE_LIMIT` / `LOGIN_RATE_LIMIT_PER_IP` on the Basic-auth path, because failures were only counted after PostgreSQL had answered. Attempts in flight now hold a slot of the budget; bursts of valid requests wait instead of being rejected.
+- Rate limits treat an IPv6 /64 network as one client, so changing the address within it no longer buys a new budget.
+- A Bearer token presented for a database that does not exist (or that the service role cannot connect to) now gets the same `401` as an invalid token and counts against the rate limit. It used to return `503` unthrottled, which allowed enumerating database names. JWTs are verified before a database connection is opened.
+- Control characters in the `{database}` URL segment and NUL bytes in Basic credentials are rejected; the PostgreSQL driver would have sent what follows a NUL as additional connection parameters.
+- SSE streams opened with a JWT end when the token expires.
+- API tokens stop working once their role's `VALID UNTIL` has passed. `NOLOGIN` roles are still accepted.
+- Docs: the Security page (all 10 languages) warns that a role allowed to create functions can leave its impersonated role with `RESET ROLE`.
+
+### Fixed
+
+- Databases whose name is not a plain identifier (e.g. `my-db`) are reachable as `/db/%22my-db%22/…`; the quotes used to be sent to PostgreSQL as part of the name. `capabilities` and the OpenAPI spec generate matching URLs.
+- `sql/universal_table_access.sql`: the parameter descriptions are now valid JSON Schema; strict MCP clients could reject the whole tool list because of them.
+- `scripts/init_db.sh` stops on the first SQL error instead of reporting success, and creates the `pgarachne` service role (without a password) when it is missing. `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_NAME` from the environment are honoured; the script used to overwrite them with its defaults.
+
+### Changed
+
+- Dependencies refreshed (`gin-contrib/cors` v1.7.12 and indirect modules). Building now requires Go 1.26.10. CI uses golangci-lint v2.15.0.
+
 ## [3.2.0] - 2026-12-21
 
 ### Fixed

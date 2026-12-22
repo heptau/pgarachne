@@ -85,7 +85,7 @@ type registerProof struct {
 // passkeyThrottled charges the unauthenticated-passkey budget and reports
 // whether the caller is over it (and has been answered with 429).
 func (s *Server) passkeyThrottled(c *gin.Context, event string) bool {
-	ip := c.ClientIP()
+	ip := rateLimitIP(c)
 	if (s.passkeyLimiter != nil && !s.passkeyLimiter.Allow(ip)) || s.authThrottled(ip, "") {
 		recordPasskeyEvent(event, "rate_limited")
 		jsonError(c, http.StatusTooManyRequests, 0, "Too many attempts. Please try again later.")
@@ -98,7 +98,7 @@ func (s *Server) passkeyThrottled(c *gin.Context, event string) bool {
 // failure to the caller's IP.
 func (s *Server) enrollmentInvalid(c *gin.Context, event string) {
 	recordPasskeyEvent(event, "enrollment_invalid")
-	s.recordAuthFailure(c.ClientIP(), "")
+	s.recordAuthFailure(rateLimitIP(c))
 	jsonError(c, http.StatusUnauthorized, 0, "Invalid or expired enrollment token")
 }
 
@@ -195,7 +195,7 @@ func (s *Server) authorizeStepUp(ctx context.Context, c *gin.Context, databaseNa
 	}
 	if out.reason != "" {
 		recordPasskeyEvent("stepup", out.reason)
-		s.recordAuthFailure(c.ClientIP(), "")
+		s.recordAuthFailure(rateLimitIP(c))
 		slog.Warn("Passkey step-up failed", append([]any{"result", out.reason, "database", databaseName}, out.attrs...)...)
 		jsonError(c, http.StatusUnauthorized, 0, "Passkey authentication failed")
 		return registerProof{}, nil, false

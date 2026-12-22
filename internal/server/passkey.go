@@ -175,8 +175,8 @@ func validDeviceName(name string) (string, bool) {
 // passkeyPrologue performs the checks every passkey route shares and returns
 // the database name.
 func (s *Server) passkeyPrologue(c *gin.Context) (string, bool) {
-	databaseName := c.Param("database")
-	if !isSafeDatabaseName(databaseName) {
+	databaseName, ok := parseDatabaseName(c.Param("database"))
+	if !ok {
 		jsonError(c, http.StatusBadRequest, 0, "Invalid database name")
 		return "", false
 	}
@@ -337,7 +337,7 @@ func (s *Server) requireBasicRole(c *gin.Context, databaseName string) (string, 
 		}
 		return "", false
 	}
-	if _, _, err := s.authenticateForDatabase(c, databaseName); err != nil {
+	if _, err := s.authenticateCaller(c, databaseName); err != nil {
 		var af *authFailure
 		if errors.As(err, &af) {
 			jsonError(c, af.status, 0, af.message)
@@ -352,7 +352,7 @@ func (s *Server) requireBasicRole(c *gin.Context, databaseName string) (string, 
 // authenticatedRole authenticates with any supported method and returns the
 // PostgreSQL role the caller acts as.
 func (s *Server) authenticatedRole(c *gin.Context, databaseName string) (string, bool) {
-	_, role, err := s.authenticateForDatabase(c, databaseName)
+	id, err := s.authenticateCaller(c, databaseName)
 	if err != nil {
 		var af *authFailure
 		if errors.As(err, &af) {
@@ -362,6 +362,7 @@ func (s *Server) authenticatedRole(c *gin.Context, databaseName string) (string,
 		}
 		return "", false
 	}
+	role := id.role
 	if role == "" { // direct (Basic) auth: the role is the username
 		username, _, _ := parseBasicAuth(c.GetHeader("Authorization"))
 		role = username
@@ -594,7 +595,7 @@ func (s *Server) handlePasskeyLoginOptions(c *gin.Context) {
 	}
 	// Unauthenticated, opens a DB pool and writes a row: charge the passkey
 	// login budget before touching the database.
-	if s.passkeyLimiter != nil && !s.passkeyLimiter.Allow(c.ClientIP()) {
+	if s.passkeyLimiter != nil && !s.passkeyLimiter.Allow(rateLimitIP(c)) {
 		recordPasskeyEvent("login_options", "rate_limited")
 		jsonError(c, http.StatusTooManyRequests, 0, "Too many login attempts. Please try again later.")
 		return
@@ -636,7 +637,7 @@ func (s *Server) handlePasskeyLogin(c *gin.Context) {
 	if !ok {
 		return
 	}
-	ip := c.ClientIP()
+	ip := rateLimitIP(c)
 	if s.passkeyLimiter != nil && !s.passkeyLimiter.Allow(ip) {
 		recordPasskeyEvent("login", "rate_limited")
 		jsonError(c, http.StatusTooManyRequests, 0, "Too many login attempts. Please try again later.")
@@ -651,7 +652,7 @@ func (s *Server) handlePasskeyLogin(c *gin.Context) {
 	fail := func(result string, args ...any) {
 		recordPasskeyEvent("login", result)
 		recordLoginResult("invalid")
-		s.recordAuthFailure(ip, "")
+		s.recordAuthFailure(ip)
 		slog.Warn("Passkey login failed", append([]any{"result", result, "database", databaseName}, args...)...)
 		jsonError(c, http.StatusUnauthorized, 0, "Passkey authentication failed")
 	}

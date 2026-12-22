@@ -169,6 +169,11 @@ GRANT USAGE ON SCHEMA api TO demo_user;
 GRANT EXECUTE ON FUNCTION api.hello_world(jsonb) TO demo_user;</code></pre>
 	</div>
 
+	<div class="warning">
+		<h3>Nur vertrauenswürdige Rollen dürfen Funktionen anlegen</h3>
+		<p>Bei Aufrufen mit JWT oder API-Token gehört die Datenbanksitzung der Service-Rolle; <code>SET LOCAL ROLE</code> wechselt lediglich zum Aufrufer. Ein Funktionsrumpf kann diesen Wechsel rückgängig machen (<code>RESET ROLE</code>) und als Service-Rolle oder als jede Rolle weiterarbeiten, zu der die Service-Rolle wechseln darf. Vergeben Sie <code>CREATE</code> auf ein Schema nur an Rollen, denen Sie so vertrauen wie dem Gateway selbst, und geben Sie Endbenutzerrollen nur <code>EXECUTE</code>.</p>
+	</div>
+
 	<h3 id="rate-limiting">Schutz vor Brute-Force-Angriffen</h3>
 	<p><code>LOGIN_RATE_LIMIT</code> und <code>LOGIN_RATE_LIMIT_PER_IP</code> gelten für jede Authentifizierungsmethode,
 		auf jedem Endpunkt (JSON-RPC, MCP, SSE, OpenAPI):</p>

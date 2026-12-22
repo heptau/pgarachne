@@ -318,6 +318,8 @@ For AI agents and LLM crawlers, the project exposes a machine-readable index at 
 | `/health` | GET | Health check |
 | `/metrics` | GET | Prometheus metrics (dedicated listener, default `127.0.0.1:9090`) |
 
+A database whose name is not a plain identifier is addressed as a quoted identifier with percent-encoded quotes: `my-db` → `/db/%22my-db%22/jsonrpc`.
+
 The `db` prefix is the default and is configurable via `API_PREFIX`.
 
 Prometheus metrics are exposed on a dedicated listener (default: `http://127.0.0.1:9090/metrics`).

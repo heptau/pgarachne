@@ -21,6 +21,8 @@ curl -N "http://localhost:8080/db/my_database/sse?channels=orders,users" \
 	<pre><code>{"channel":"orders","data":{"id":123,"status":"created"}}</code></pre>
 	<p>Εάν το payload είναι απλό κείμενο, περιτυλίγεται ως συμβολοσειρά στο <code>data</code>.</p>
 
+	<p>Μια ροή που άνοιξε με JWT κλείνει όταν λήξει το token· συνδεθείτε ξανά με νέο token.</p>
+
 	<div class="warning">
 		<h3>Τα κανάλια δεν περιορίζονται ανά ρόλο</h3>
 		<p>Σε αντίθεση με τα endpoints JSON-RPC και MCP, το SSE <strong>δεν</strong> εφαρμόζει
